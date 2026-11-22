@@ -63,6 +63,13 @@ export interface MockServerOptions {
      * live gateway gives that person the default role.
      */
     signupRoles?: readonly string[]
+    /**
+     * The roles the project's plan holds: without the Advanced auth feature
+     * only the default role takes people, so a role here is never given at
+     * sign-up, even with its switch on, as on the live gateway (they get the
+     * default role). Default none.
+     */
+    heldRoles?: readonly string[]
 }
 
 export interface MockServer {
@@ -201,6 +208,7 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
     const schema = options.schema ?? 'public'
     const quiet = options.quiet ?? false
     const signupRoles = new Set(options.signupRoles ?? [])
+    const heldRoles = new Set(options.heldRoles ?? [])
     const ephemeral = options.dataDir === null
     const dataDir = ephemeral
         ? mkdtempSync(join(tmpdir(), 'dontcode-mock-'))
@@ -582,9 +590,12 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
                     id: randomUUID(),
                     email,
                     password,
-                    // Only a role switched on at sign-up, as on the live gateway.
+                    // Only a role switched on at sign-up that the plan does
+                    // not hold, as on the live gateway.
                     role:
-                        typeof body.role === 'string' && signupRoles.has(body.role)
+                        typeof body.role === 'string' &&
+                        signupRoles.has(body.role) &&
+                        !heldRoles.has(body.role)
                             ? body.role
                             : undefined,
                     verified: true,

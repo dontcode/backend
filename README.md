@@ -31,7 +31,8 @@ await client.auth.signup({
     email: 'tester@example.com',
     password: 'a-strong-password',
     // Given only when the role's Accept sign-ups switch is on (Users > User
-    // roles, off until you turn it on); otherwise the default role.
+    // roles, off until you turn it on) and your plan lets it take people;
+    // otherwise the default role.
     role: 'editor',
 })
 ```
@@ -104,7 +105,17 @@ await mock.close()
 ```
 
 Like a new project, the mock gives no role at sign-up until it is switched on: pass
-`signupRoles: ['editor']` for the roles whose Accept sign-ups switch your project has on.
+`signupRoles: ['editor']` for the roles whose Accept sign-ups switch your project has on, and
+`heldRoles: ['seller']` for roles your plan holds.
+
+### Roles and your plan
+
+You can create roles on any plan. Without the Advanced auth feature only the default role takes
+people: every other role takes no one new (no sign-up, invite or People change, you included)
+until your plan has it, and anyone who already has the role keeps it. Users > User roles marks
+those roles. The default role is what anyone who signs up gets, so never let it into an owner or
+staff page: check a role your code gives only through an invite or Users > People (Add me gives it
+to you), and keep your own email address out of your code.
 
 ## MCP server (Claude Code and other AI tools)
 

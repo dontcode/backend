@@ -476,4 +476,28 @@ describe('mock gateway: the role a visitor asks for at sign-up', () => {
             await open.close()
         }
     })
+
+    it('gives no role the plan holds, even switched on', async () => {
+        const open = await startMockServer({
+            dataDir: null,
+            quiet: true,
+            port: 0,
+            signupRoles: ['editor', 'seller'],
+            heldRoles: ['seller'],
+        })
+        try {
+            const c = dontcode({ baseUrl: open.url, apiKey: 'dc_test' })
+            for (const [email, role, expected] of [
+                ['ed@example.com', 'editor', 'editor'],
+                ['sel@example.com', 'seller', undefined],
+            ]) {
+                await c.auth.signup({ email, password: 'pw123456', role })
+                const { tokens } = await c.auth.login({ email, password: 'pw123456' })
+                const { user } = await c.auth.getSession({ accessToken: tokens.AccessToken })
+                assert.equal(user.role, expected)
+            }
+        } finally {
+            await open.close()
+        }
+    })
 })
