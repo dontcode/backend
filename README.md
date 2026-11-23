@@ -452,12 +452,19 @@ browser connects with that token, so it never holds your API key. Delivery is fi
 (no history or replay), so persist anything that needs durability to `db`.
 
 ```ts
-// Server: your token route (POST /api/realtime), after you've authenticated the user
-const conn = await client.realtime.mintToken({ channels: [`room:${id}`], identity: userId })
+// Server: your token route (POST /api/realtime). Who the person is comes from your own
+// session, never from the request: the browser only names its channels.
+const userId = await signedInUserId(request) // your session's user
+const conn = await client.realtime.mintToken({
+    channels: [`room:${id}`, `user:${userId}`],
+    publish: [`room:${id}`], // where the page sends; none when left out
+    identity: userId, // stamped as `from` on everything they send
+    // ttl: 600 seconds when left out, 1 to 3600; the browser renews a minute before
+})
 return Response.json(conn) // { token, url }
 
 // Server, anywhere
-const delivered = await client.realtime.publish(`room:${id}`, { text: 'hello' })
+const delivered = await client.realtime.publish(`room:${id}`, { text: 'hello' }) // no `from`
 const members = await client.realtime.presence(`room:${id}`) // [{ id, identity? }]
 ```
 
@@ -465,16 +472,47 @@ const members = await client.realtime.presence(`room:${id}`) // [{ id, identity?
 // Browser
 import { connectRealtime } from 'dontcode/browser'
 
-const conn = await connectRealtime({ channels: [`room:${id}`] }) // POSTs /api/realtime for its token
-const stop = conn.subscribe(`room:${id}`, ({ payload }) => show(payload))
-conn.publish(`room:${id}`, { text: 'hi' }) // to everyone else on the channel
+const conn = await connectRealtime({ channels: [`room:${id}`, `user:${me}`] }) // asks /api/realtime
+const stop = conn.subscribe(`room:${id}`, ({ payload, from }) => show(payload, from))
+conn.publish(`room:${id}`, { text: 'hi' }) // everyone on the channel gets it, this page too
 // cleanup: stop(); conn.close()
 ```
 
-The connection reconnects with backoff when the socket drops, asking your route for a fresh
-token each time. Point it elsewhere with `endpoint: '/api/my-token'`, or fetch the token your
-own way with `getToken`. A token is good for the channels it was minted for only; to use
-another channel, open another connection.
+- **Who sent it.** Every message a browser sends arrives with `from`: the `identity` your
+  server minted its token with, or `anon:<connection id>` for a token minted without one. The
+  service stamps it and a sender cannot set it, so trust `from` over any name in the payload.
+  A message your server published has no `from`. The sender receives its own message too:
+  compare `from` with `conn.from` to tell this page's own.
+- **Where it may send.** A token publishes only to the channels in `publish`, which must be among
+  `channels` (else 400 `publish_not_in_channels`); the SDK sends none when you leave it out.
+  `conn.publish` to any other channel is refused before it is sent, and reaches nobody.
+- **How long it lives.** `ttl` is 1 to 3600 seconds (outside that it is held to it); the SDK asks
+  for 600 when you leave it out. The service closes the socket when the token ends (close code
+  4001), so `connectRealtime` asks your route for a new token a minute before (a fifth of the
+  token's life for one shorter than five minutes) and opens the new socket before closing the
+  old one, so the page is never off the channel. It times this by your route's clock (its `Date`
+  header), or by the token's own when you pass `getToken`, so a device whose clock is wrong still
+  renews in time.
+- **When it stops.** A socket that drops reconnects with backoff (up to 10 seconds) and a fresh
+  token. When your route answers 403 (or any other 4xx but 408 and 429), the connection closes for
+  good: answer 403 to a person who may no longer listen.
+- **Refusals.** A publish the token does not grant, a frame the service could not read and a
+  refused token reach `onError` as a `RealtimeError` (`code`: `publish_not_granted`,
+  `invalid_frame` or `token_refused`), never a throw; without `onError` each is a console error.
+
+```ts
+const conn = await connectRealtime({
+    channels: [`room:${id}`],
+    endpoint: '/api/my-token', // or getToken: (request) => fetchYourToken(request)
+    onError: (error) => {
+        if (error.code === 'token_refused') showSignedOut()
+    },
+})
+```
+
+A token is good for the channels it was minted for only; to use another channel, open another
+connection. Raw HTTP callers (no SDK) get every channel in `publish` and a 3600-second token
+when they leave those out: name both.
 
 ## Notifications
 

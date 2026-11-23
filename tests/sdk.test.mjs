@@ -1,7 +1,6 @@
+import { DontCodeError, dontcode, isDontCodeError } from '../dist/index.js'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
-
-import { DontCodeError, dontcode, isDontCodeError } from '../dist/index.js'
 
 /**
  * The SDK is a faithful proxy: these tests assert it forms the exact requests
@@ -251,12 +250,24 @@ describe('storage', () => {
         const client = dontcode({ apiKey: 'dc_test' })
         const res = await client.storage.public.getUrl('img/a.png')
         assert.equal(last().url, 'https://backend.dontcode.co/api/v1/storage')
-        assert.deepEqual(bodyOf(last()), { operation: 'getUrl', bucket: 'public', path: 'img/a.png' })
+        assert.deepEqual(bodyOf(last()), {
+            operation: 'getUrl',
+            bucket: 'public',
+            path: 'img/a.png',
+        })
         assert.equal(res.url, 'https://cdn/x')
     })
 
     it('private.list scopes to the private bucket', async () => {
-        mockResponse({ body: { objects: [], folders: [], prefix: '', truncated: false, continuationToken: null } })
+        mockResponse({
+            body: {
+                objects: [],
+                folders: [],
+                prefix: '',
+                truncated: false,
+                continuationToken: null,
+            },
+        })
         const client = dontcode({ apiKey: 'dc_test' })
         await client.storage.private.list('docs')
         assert.deepEqual(bodyOf(last()), { operation: 'list', bucket: 'private', prefix: 'docs' })
@@ -274,6 +285,48 @@ describe('storage', () => {
         assert.equal(form.get('path'), 'docs/a.txt')
         assert.equal(form.get('contentType'), 'text/plain')
         assert.ok(form.get('file'))
+    })
+})
+
+describe('realtime', () => {
+    it('mintToken sends channels, publish, identity and ttl as given', async () => {
+        mockResponse({ body: { token: 't', url: 'wss://rt/connect' } })
+        const client = dontcode({ apiKey: 'dc_test' })
+        const conn = await client.realtime.mintToken({
+            channels: ['room:1', 'user:u1'],
+            publish: ['room:1'],
+            identity: 'u1',
+            ttl: 120,
+        })
+        assert.equal(last().url, 'https://backend.dontcode.co/api/v1/realtime/token')
+        assert.equal(last().init.method, 'POST')
+        assert.deepEqual(bodyOf(last()), {
+            channels: ['room:1', 'user:u1'],
+            publish: ['room:1'],
+            identity: 'u1',
+            ttl: 120,
+        })
+        assert.deepEqual(conn, { token: 't', url: 'wss://rt/connect' })
+    })
+
+    it('mintToken always names publish, none when left out, and a 10-minute ttl', async () => {
+        mockResponse({ body: { token: 't', url: 'wss://rt/connect' } })
+        const client = dontcode({ apiKey: 'dc_test' })
+        await client.realtime.mintToken({ channels: ['feed:1'] })
+        // The service reads a missing publish as every channel: never leave it out.
+        assert.deepEqual(bodyOf(last()), { channels: ['feed:1'], publish: [], ttl: 600 })
+    })
+
+    it("mintToken's refusal is a DontCodeError with the service's code", async () => {
+        mockResponse({ status: 400, body: { error: 'publish_not_in_channels' } })
+        const client = dontcode({ apiKey: 'dc_test' })
+        await assert.rejects(
+            () => client.realtime.mintToken({ channels: ['a'], publish: ['b'] }),
+            (err) =>
+                err instanceof DontCodeError &&
+                err.status === 400 &&
+                err.body.error === 'publish_not_in_channels'
+        )
     })
 })
 
@@ -377,11 +430,16 @@ describe('payments', () => {
         })
         const client = dontcode({ apiKey: 'dc_test' })
         assert.equal(await client.payments.hasActiveSubscription('u1', 'pro'), true)
-        assert.equal(last().url, 'https://backend.dontcode.co/api/v1/payments/list-active-subscriptions')
+        assert.equal(
+            last().url,
+            'https://backend.dontcode.co/api/v1/payments/list-active-subscriptions'
+        )
     })
 
     it('hasActiveSubscription is false for a plan with no active sub', async () => {
-        mockResponse({ body: { subscriptions: [{ id: 's2', planId: 'basic', status: 'past_due' }] } })
+        mockResponse({
+            body: { subscriptions: [{ id: 's2', planId: 'basic', status: 'past_due' }] },
+        })
         const client = dontcode({ apiKey: 'dc_test' })
         assert.equal(await client.payments.hasActiveSubscription('u1', 'pro'), false)
     })
@@ -437,7 +495,10 @@ describe('payments', () => {
 
 describe('errors', () => {
     it('throws DontCodeError carrying status, code, and body on failure', async () => {
-        mockResponse({ status: 403, body: { error: 'Email not verified', code: 'EmailNotVerified' } })
+        mockResponse({
+            status: 403,
+            body: { error: 'Email not verified', code: 'EmailNotVerified' },
+        })
         const client = dontcode({ apiKey: 'dc_test' })
         await assert.rejects(
             () => client.auth.login({ email: 'a@b.co', password: 'x' }),

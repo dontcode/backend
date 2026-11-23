@@ -341,11 +341,32 @@ export interface CacheSetOptions {
 // ---------------------------------------------------------------------------
 
 export interface MintConnectionTokenInput {
-    /** Channels the connection may subscribe + publish to. */
+    /**
+     * The channels the connection hears: 1 to your plan's limit (50 by
+     * default), each 1-256 characters. Name only what this person may hear.
+     */
     channels: string[]
-    /** Optional end-user identity surfaced in presence. */
+    /**
+     * The channels it may also send to, each one of `channels`: none when left
+     * out, so a feed the page only shows needs nothing here. Name only where
+     * the page sends. A name outside `channels` is refused (400
+     * `publish_not_in_channels`).
+     */
+    publish?: string[]
+    /**
+     * Who the person is, as your server knows them from their session (their
+     * user id): never a value the browser sent. Every message they send
+     * carries it as `from`, and presence lists it. Up to 256 characters. Left
+     * out, they are anonymous and their messages carry `anon:<connection id>`.
+     */
     identity?: string
-    /** Token lifetime in seconds (default 3600). */
+    /**
+     * How long the token lives, in seconds: 1 to 3600, 600 when left out (a
+     * value outside the range is held to it). The socket is closed when it
+     * ends, and `connectRealtime` from `dontcode/browser` asks your route for
+     * a new one a minute before. Shorter is safer; longer than 600 is rarely
+     * worth it.
+     */
     ttl?: number
 }
 

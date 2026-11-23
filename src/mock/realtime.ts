@@ -7,29 +7,44 @@
  * `client.realtime` work end to end offline, the mock has to be BOTH halves:
  * the control plane AND the socket the browser connects to. So this module
  *
- *   - mints channel-scoped tokens (unsigned, like the mock's auth tokens — the
- *     token literally carries its granted channels; there's no secret to keep),
- *   - upgrades WebSocket connections on the mock's own HTTP port, granting the
- *     token's channels for the life of the socket,
- *   - fans a publish (from the HTTP endpoint OR from a client `publish` frame)
- *     out to every socket subscribed to that channel.
- *
- * The wire protocol matches the hosted gateway (and the vendored client in
- * thunderlite's `realtimeClient.ts`): incoming `{type:'message',channel,payload}`,
- * outgoing publish `{type:'publish',channel,payload}`.
+ *   - mints channel-scoped tokens by the live service's rules (workflows
+ *     workers/realtime/src/grant.ts): 1-50 channels of 1-256 characters,
+ *     `publish` a subset of them (every channel when left out), an identity
+ *     of at most 256 characters, a ttl floored and held to 1-3600 s. The
+ *     token is an unsigned JWT (there is no secret to keep) whose claims carry
+ *     the grant with `iat` and `exp`, as the live one does;
+ *   - upgrades WebSocket connections on the mock's own HTTP port, answers
+ *     `{ type:'ready', channels, publish, from, expiresAt }`, and closes the
+ *     socket with 4001 when its token ends;
+ *   - fans a publish out to every socket on the channel, the sender included:
+ *     from the HTTP endpoint with no `from`, from a socket's `publish` frame
+ *     only to a channel its token grants publish on, stamped `from` (its
+ *     identity, else `anon:<connection id>`). Anything else is answered
+ *     `{ type:'error', error:'publish_not_granted', channel }` or
+ *     `{ type:'error', error:'invalid_frame' }` and reaches nobody.
  *
  * The WebSocket framing (RFC 6455) is hand-rolled to keep the mock free of a
  * runtime dependency, mirroring how PGlite is the only (optional) one. It
  * handles what a browser actually sends: masked text frames (with 16/64-bit
- * extended lengths), fragmentation, ping/pong, and close. It is a DEV tool —
- * no per-message-deflate, no backpressure handling.
+ * extended lengths), fragmentation, ping/pong, and close. It is a DEV tool:
+ * no per-message-deflate, no backpressure handling, no publish rate limit.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
-const DEFAULT_TTL_SECONDS = 3600
+
+/** The live service's token rules (grant.ts). */
+const TTL_MIN_SECONDS = 1
+const TTL_MAX_SECONDS = 3600
+const TTL_DEFAULT_SECONDS = 3600
+const MAX_CHANNEL_LENGTH = 256
+const MAX_IDENTITY_LENGTH = 256
+/** A plan's default channels per token (the live service's plan-limits.ts). */
+const MAX_CHANNELS_PER_TOKEN = 50
+/** Close code a socket gets when its token ends. */
+const CLOSE_TOKEN_EXPIRED = 4001
 
 /** Opcodes we care about (RFC 6455 §5.2). */
 const OP_CONTINUATION = 0x0
@@ -41,7 +56,10 @@ const OP_PONG = 0xa
 
 interface TokenGrant {
     channels: string[]
+    publish: string[]
     identity?: string
+    /** Issued at and expires at, seconds since the epoch. */
+    iat: number
     exp: number
 }
 
@@ -49,7 +67,14 @@ interface Connection {
     id: string
     socket: Duplex
     channels: Set<string>
+    publish: Set<string>
     identity?: string
+    /** What every message this socket sends is stamped with. */
+    from: string
+    exp: number
+    expiry: ReturnType<typeof setTimeout> | null
+    /** The mock has sent its close frame; nothing more is relayed. */
+    closing: boolean
     /** Buffer of bytes received but not yet forming a complete frame. */
     pending: Buffer
     /** Accumulated payload of a fragmented message, and its leading opcode. */
@@ -57,12 +82,22 @@ interface Connection {
     fragmentOpcode: number
 }
 
+/** Why a mint was refused: the live service's 400 codes. */
+export type MockMintRefusal =
+    | 'channels_required'
+    | 'invalid_channel'
+    | 'too_many_channels'
+    | 'invalid_publish'
+    | 'publish_not_in_channels'
+    | 'invalid_identity'
+
+export type MockMint =
+    | { ok: true; token: string; url: string }
+    | { ok: false; error: MockMintRefusal; limit?: number }
+
 export interface MockRealtime {
-    /** Mint a `{ token, url }` for a browser (the `/api/v1/realtime/token` body). */
-    mintToken(input: { channels?: unknown; identity?: unknown; ttl?: unknown }): {
-        token: string
-        url: string
-    }
+    /** Mint a `{ token, url }` for a browser (the `/api/v1/realtime/token` body), or say why not. */
+    mintToken(input: Record<string, unknown>): MockMint
     /** Server-side publish (the `/api/v1/realtime/publish` body). Returns delivered count. */
     publish(channel: string, payload: unknown): number
     /** Presence for a channel (the `/channels/:channel/presence` response). */
@@ -73,6 +108,102 @@ export interface MockRealtime {
     close(): void
 }
 
+const isChannel = (value: unknown): value is string =>
+    typeof value === 'string' && value.length > 0 && value.length <= MAX_CHANNEL_LENGTH
+
+const isIdentity = (value: unknown): value is string =>
+    typeof value === 'string' && value.length > 0 && value.length <= MAX_IDENTITY_LENGTH
+
+const isWholeSeconds = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+
+/** A mint's lifetime: a number floored and held to 1-3600 s, anything else the default. */
+function clampTtl(ttl: unknown): number {
+    if (typeof ttl !== 'number' || !Number.isFinite(ttl)) return TTL_DEFAULT_SECONDS
+    return Math.min(TTL_MAX_SECONDS, Math.max(TTL_MIN_SECONDS, Math.floor(ttl)))
+}
+
+type MintRead =
+    | { ok: true; channels: string[]; publish: string[]; identity?: string; ttl: number }
+    | { ok: false; error: MockMintRefusal; limit?: number }
+
+/** POST /api/realtime/token's body, read as the live service reads it (grant.ts readMintRequest). */
+function readMintRequest(body: Record<string, unknown>): MintRead {
+    if (!Array.isArray(body.channels) || body.channels.length === 0) {
+        return { ok: false, error: 'channels_required' }
+    }
+    const asked: unknown[] = body.channels
+    if (!asked.every(isChannel)) return { ok: false, error: 'invalid_channel' }
+    const channels = [...new Set(asked.filter(isChannel))]
+    if (channels.length > MAX_CHANNELS_PER_TOKEN) {
+        return { ok: false, error: 'too_many_channels', limit: MAX_CHANNELS_PER_TOKEN }
+    }
+
+    let publish = channels
+    if (body.publish !== undefined) {
+        if (!Array.isArray(body.publish)) return { ok: false, error: 'invalid_publish' }
+        const sends: unknown[] = body.publish
+        if (!sends.every(isChannel)) return { ok: false, error: 'invalid_publish' }
+        const subscribed = new Set(channels)
+        const named = [...new Set(sends.filter(isChannel))]
+        if (!named.every((channel) => subscribed.has(channel))) {
+            return { ok: false, error: 'publish_not_in_channels' }
+        }
+        publish = named
+    }
+
+    let identity: string | undefined
+    const raw = body.identity
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+        identity = String(raw)
+    } else if (typeof raw === 'string' && raw !== '') {
+        if (!isIdentity(raw)) return { ok: false, error: 'invalid_identity' }
+        identity = raw
+    } else if (raw !== undefined && raw !== null && raw !== '') {
+        return { ok: false, error: 'invalid_identity' }
+    }
+
+    return { ok: true, channels, publish, identity, ttl: clampTtl(body.ttl) }
+}
+
+const base64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+
+/** An unsecured JWT (RFC 7519 §6): the live token's shape, with nothing to sign it. */
+function encodeToken(grant: TokenGrant): string {
+    return `${base64url({ alg: 'none', typ: 'JWT' })}.${base64url(grant)}.`
+}
+
+/** The grant a token carries, or null: not one the mock minted, stretched, or ended. */
+function decodeToken(token: string, nowMs: number): TokenGrant | null {
+    const parts = token.split('.')
+    if (parts.length !== 3) return null
+    let claims: unknown
+    try {
+        claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+    } catch {
+        return null
+    }
+    if (!claims || typeof claims !== 'object' || Array.isArray(claims)) return null
+    const { channels, publish, identity, iat, exp } = claims as Record<string, unknown>
+    if (!isWholeSeconds(iat) || !isWholeSeconds(exp)) return null
+    if (exp <= iat || exp - iat > TTL_MAX_SECONDS || exp * 1000 <= nowMs) return null
+    if (!Array.isArray(channels) || !Array.isArray(publish)) return null
+    const heard: unknown[] = channels
+    const sent: unknown[] = publish
+    if (heard.length === 0 || heard.length > MAX_CHANNELS_PER_TOKEN) return null
+    if (!heard.every(isChannel) || !sent.every(isChannel)) return null
+    const subscribed = new Set(heard)
+    if (!sent.every((channel) => subscribed.has(channel))) return null
+    if (identity !== undefined && !isIdentity(identity)) return null
+    return {
+        channels: heard.filter(isChannel),
+        publish: sent.filter(isChannel),
+        identity: isIdentity(identity) ? identity : undefined,
+        iat,
+        exp,
+    }
+}
+
 /**
  * Build the realtime engine. `wsUrl()` returns the base WebSocket URL to embed
  * in minted tokens — read lazily because the mock may bind port 0 and only
@@ -81,39 +212,35 @@ export interface MockRealtime {
 export function createMockRealtime(opts: { wsUrl: () => string; quiet?: boolean }): MockRealtime {
     const connections = new Set<Connection>()
 
-    const now = () => Math.floor(Date.now() / 1000)
-
-    const encodeToken = (grant: TokenGrant): string =>
-        Buffer.from(JSON.stringify(grant)).toString('base64url')
-
-    const decodeToken = (token: string): TokenGrant | null => {
-        try {
-            const grant = JSON.parse(Buffer.from(token, 'base64url').toString('utf8')) as TokenGrant
-            if (!Array.isArray(grant.channels)) return null
-            if (typeof grant.exp === 'number' && grant.exp < now()) return null
-            return grant
-        } catch {
-            return null
+    function mintToken(input: Record<string, unknown>): MockMint {
+        const read = readMintRequest(input)
+        if (!read.ok) {
+            return read.limit === undefined
+                ? { ok: false, error: read.error }
+                : { ok: false, error: read.error, limit: read.limit }
         }
-    }
-
-    function mintToken(input: { channels?: unknown; identity?: unknown; ttl?: unknown }) {
-        const channels = Array.isArray(input.channels) ? input.channels.map(String) : []
-        const ttl =
-            typeof input.ttl === 'number' && input.ttl > 0 ? Math.floor(input.ttl) : DEFAULT_TTL_SECONDS
+        const iat = Math.floor(Date.now() / 1000)
         const grant: TokenGrant = {
-            channels,
-            identity: typeof input.identity === 'string' ? input.identity : undefined,
-            exp: now() + ttl,
+            channels: read.channels,
+            publish: read.publish,
+            identity: read.identity,
+            iat,
+            exp: iat + read.ttl,
         }
-        return { token: encodeToken(grant), url: opts.wsUrl() }
+        return { ok: true, token: encodeToken(grant), url: opts.wsUrl() }
     }
 
-    function publish(channel: string, payload: unknown, exclude?: Connection): number {
-        const frame = encodeText(JSON.stringify({ type: 'message', channel, payload }))
+    /** Fan out to every socket on the channel, the sender included (as the live hub does). */
+    function publish(channel: string, payload: unknown, from?: string): number {
+        const frame = encodeText(
+            JSON.stringify(
+                from === undefined
+                    ? { type: 'message', channel, payload }
+                    : { type: 'message', channel, payload, from }
+            )
+        )
         let delivered = 0
         for (const conn of connections) {
-            if (conn === exclude) continue
             if (!conn.channels.has(channel)) continue
             if (writeFrame(conn, frame)) delivered++
         }
@@ -138,21 +265,46 @@ export function createMockRealtime(opts: { wsUrl: () => string; quiet?: boolean 
         }
     }
 
-    function drop(conn: Connection): void {
-        if (!connections.has(conn)) return
+    function sendJson(conn: Connection, value: unknown): void {
+        writeFrame(conn, encodeText(JSON.stringify(value)))
+    }
+
+    function forget(conn: Connection): void {
         connections.delete(conn)
+        if (conn.expiry) clearTimeout(conn.expiry)
+        conn.expiry = null
+    }
+
+    function drop(conn: Connection): void {
+        forget(conn)
         conn.socket.destroy()
+    }
+
+    /** Close the socket with a status the browser reads as `CloseEvent.code`. */
+    function closeWith(conn: Connection, code: number, reason: string): void {
+        if (conn.closing) return
+        conn.closing = true
+        forget(conn)
+        const payload = Buffer.alloc(2 + Buffer.byteLength(reason))
+        payload.writeUInt16BE(code, 0)
+        payload.write(reason, 2)
+        try {
+            conn.socket.write(encodeControl(OP_CLOSE, payload))
+            conn.socket.end()
+        } catch {
+            conn.socket.destroy()
+        }
     }
 
     function handleUpgrade(req: IncomingMessage, socket: Duplex, _head: Buffer): void {
         const key = req.headers['sec-websocket-key']
         const url = new URL(req.url ?? '/', 'http://localhost')
         const token = url.searchParams.get('token')
-        const grant = token ? decodeToken(token) : null
+        const grant = token ? decodeToken(token, Date.now()) : null
 
         if (typeof key !== 'string' || !grant) {
             // A bad/expired token gets a plain 401 and the socket closed — the
-            // client's `open()` rejects and it falls back to polling.
+            // client's `open()` rejects.
             socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
             socket.destroy()
             return
@@ -168,23 +320,42 @@ export function createMockRealtime(opts: { wsUrl: () => string; quiet?: boolean 
                 `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
         )
 
+        const id = randomUUID()
         const conn: Connection = {
-            id: randomUUID(),
+            id,
             socket,
             channels: new Set(grant.channels),
+            publish: new Set(grant.publish),
             identity: grant.identity,
+            from: grant.identity ?? `anon:${id}`,
+            exp: grant.exp,
+            expiry: null,
+            closing: false,
             pending: Buffer.alloc(0),
             fragments: [],
             fragmentOpcode: OP_TEXT,
         }
         connections.add(conn)
+        // The token's end is the socket's.
+        conn.expiry = setTimeout(
+            () => closeWith(conn, CLOSE_TOKEN_EXPIRED, 'token expired'),
+            Math.max(0, grant.exp * 1000 - Date.now())
+        )
         if (!opts.quiet) {
             console.log(`[dontcode-mock] ws connect ${conn.id} → [${grant.channels.join(', ')}]`)
         }
 
         socket.on('data', (chunk: Buffer) => onData(conn, chunk))
-        socket.on('close', () => connections.delete(conn))
+        socket.on('close', () => forget(conn))
         socket.on('error', () => drop(conn))
+
+        sendJson(conn, {
+            type: 'ready',
+            channels: grant.channels,
+            publish: grant.publish,
+            from: conn.from,
+            expiresAt: grant.exp * 1000,
+        })
     }
 
     function onData(conn: Connection, chunk: Buffer): void {
@@ -205,7 +376,8 @@ export function createMockRealtime(opts: { wsUrl: () => string; quiet?: boolean 
             case OP_PONG:
                 return
             case OP_CLOSE:
-                writeFrame(conn, encodeControl(OP_CLOSE, Buffer.alloc(0)))
+                // The browser's answer to our close, or its own close: echo it once.
+                if (!conn.closing) writeFrame(conn, encodeControl(OP_CLOSE, Buffer.alloc(0)))
                 drop(conn)
                 return
             case OP_TEXT:
@@ -225,28 +397,51 @@ export function createMockRealtime(opts: { wsUrl: () => string; quiet?: boolean 
         onMessage(conn, message.toString('utf8'))
     }
 
+    /** The only client→server verb is `publish`, to a channel the token grants it on. */
     function onMessage(conn: Connection, raw: string): void {
-        let frame: { type?: string; channel?: string; payload?: unknown }
+        if (conn.closing) return
+        if (conn.exp * 1000 <= Date.now()) {
+            closeWith(conn, CLOSE_TOKEN_EXPIRED, 'token expired')
+            return
+        }
+        let frame: unknown
         try {
             frame = JSON.parse(raw)
         } catch {
+            sendJson(conn, { type: 'error', error: 'invalid_frame' })
             return
         }
-        // The only client→server verb is `publish`. A client may only publish to
-        // a channel its token granted (same set it's subscribed to).
-        if (frame.type === 'publish' && typeof frame.channel === 'string') {
-            if (!conn.channels.has(frame.channel)) return
-            // A publisher doesn't receive an echo of its own message.
-            publish(frame.channel, frame.payload, conn)
+        if (!frame || typeof frame !== 'object' || Array.isArray(frame)) {
+            sendJson(conn, { type: 'error', error: 'invalid_frame' })
+            return
         }
+        const { type, channel, payload } = frame as Record<string, unknown>
+        if (type !== 'publish' || !isChannel(channel)) {
+            sendJson(conn, { type: 'error', error: 'invalid_frame' })
+            return
+        }
+        if (!conn.publish.has(channel)) {
+            sendJson(conn, { type: 'error', error: 'publish_not_granted', channel })
+            return
+        }
+        publish(channel, payload, conn.from)
     }
 
     function close(): void {
-        for (const conn of connections) conn.socket.destroy()
+        for (const conn of connections) {
+            if (conn.expiry) clearTimeout(conn.expiry)
+            conn.socket.destroy()
+        }
         connections.clear()
     }
 
-    return { mintToken, publish, presence, handleUpgrade, close }
+    return {
+        mintToken,
+        publish: (channel, payload) => publish(channel, payload),
+        presence,
+        handleUpgrade,
+        close,
+    }
 }
 
 // ── RFC 6455 framing ────────────────────────────────────────────────────────

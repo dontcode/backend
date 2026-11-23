@@ -344,7 +344,7 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
     })
 
     // Browsers connect the realtime WebSocket to this same port; the token in the
-    // query string carries its granted channels (see ./realtime).
+    // query string carries its grant (see ./realtime).
     server.on('upgrade', (req, socket, head) => realtime.handleUpgrade(req, socket, head))
 
     function sendJson(res: ServerResponse, status: number, body: unknown) {
@@ -747,8 +747,19 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
 
     function handleRealtime(res: ServerResponse, endpoint: string, method: string, raw: Buffer) {
         if (endpoint === '/token' && method === 'POST') {
-            const body = parseJson(raw)
-            sendJson(res, 200, realtime.mintToken(body))
+            // The live service's rules and its 400s (see ./realtime).
+            const minted = realtime.mintToken(parseJson(raw))
+            if (!minted.ok) {
+                sendJson(
+                    res,
+                    400,
+                    minted.limit === undefined
+                        ? { error: minted.error }
+                        : { error: minted.error, limit: minted.limit }
+                )
+                return
+            }
+            sendJson(res, 200, { token: minted.token, url: minted.url })
             return
         }
         if (endpoint === '/publish' && method === 'POST') {

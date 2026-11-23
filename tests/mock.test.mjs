@@ -244,18 +244,34 @@ describe('mock gateway — cache (kv)', () => {
 })
 
 describe('mock gateway — realtime', () => {
-    // Open a WebSocket with a minted token and collect parsed `message` frames.
+    // Open a WebSocket with a minted token and collect parsed frames: the
+    // `ready` frame apart, the rest (messages and errors) in order.
     const connect = async (token, url) => {
         const ws = new WebSocket(`${url}?token=${encodeURIComponent(token)}`)
         const messages = []
-        ws.addEventListener('message', (ev) => messages.push(JSON.parse(ev.data)))
+        const closes = []
+        let ready = null
+        ws.addEventListener('message', (ev) => {
+            const frame = JSON.parse(ev.data)
+            if (frame.type === 'ready') ready = frame
+            else messages.push(frame)
+        })
+        ws.addEventListener('close', (ev) => closes.push(ev.code))
         await new Promise((resolve, reject) => {
             ws.addEventListener('open', resolve, { once: true })
             ws.addEventListener('error', () => reject(new Error('ws open failed')), { once: true })
         })
-        return { ws, messages }
+        await settle()
+        return { ws, messages, closes, ready: () => ready }
     }
-    const settle = () => new Promise((r) => setTimeout(r, 100))
+    const settle = (ms = 100) => new Promise((r) => setTimeout(r, ms))
+    const refusal =
+        (code, extra = {}) =>
+        (error) =>
+            isDontCodeError(error) &&
+            error.status === 400 &&
+            error.body.error === code &&
+            Object.entries(extra).every(([k, v]) => error.body[k] === v)
 
     it('mints a channel-scoped token pointing at a ws:// url', async () => {
         const conn = await client.realtime.mintToken({ channels: ['game:x'], identity: 'u1' })
@@ -263,7 +279,98 @@ describe('mock gateway — realtime', () => {
         assert.match(conn.url, /^ws:\/\//)
     })
 
-    it('delivers a server-side publish to a subscribed socket only', async () => {
+    it('says what the socket hears, sends, speaks as and until when', async () => {
+        const { token, url } = await client.realtime.mintToken({
+            channels: ['game:r', 'feed:r'],
+            publish: ['game:r'],
+            identity: 'u1',
+            ttl: 600,
+        })
+        const { ws, ready } = await connect(token, url)
+        const frame = ready()
+        assert.deepEqual(frame.channels, ['game:r', 'feed:r'])
+        assert.deepEqual(frame.publish, ['game:r'])
+        assert.equal(frame.from, 'u1')
+        const left = frame.expiresAt - Date.now()
+        assert.ok(left > 598_000 && left <= 600_000, `expires in ${left} ms`)
+        ws.close()
+    })
+
+    // The gateway's own body, as a caller over plain HTTP sends it (no SDK defaults).
+    const mintOverHttp = async (body) => {
+        const res = await fetch(`${mock.url}/api/v1/realtime/token`, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer dc_test', 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+        assert.equal(res.status, 200)
+        return res.json()
+    }
+    // What a token grants for how long, read from its claims: the mock's
+    // token is an unsigned JWT, the live one's shape.
+    const lifeOf = ({ token }) => {
+        const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
+        return claims.exp - claims.iat
+    }
+
+    it('holds the ttl to 1-3600 s, floored: 3600 over HTTP when none is given, 600 from the SDK', async () => {
+        const lifetime = (ttl) =>
+            client.realtime.mintToken({ channels: ['game:t'], ttl }).then(lifeOf)
+        assert.equal(await lifetime(86_400), 3600)
+        assert.equal(await lifetime(undefined), 600)
+        assert.equal(await lifetime(120.9), 120)
+        assert.equal(await lifetime(0), 1)
+        assert.equal(await lifetime(-5), 1)
+        assert.equal(lifeOf(await mintOverHttp({ channels: ['game:t'] })), 3600)
+        assert.equal(lifeOf(await mintOverHttp({ channels: ['game:t'], ttl: 'a day' })), 3600)
+    })
+
+    it('publishes nowhere from the SDK unless named, everywhere over HTTP when left out, only within channels', async () => {
+        const viaSdk = await client.realtime.mintToken({ channels: ['a:1', 'b:1'] })
+        const sdk = await connect(viaSdk.token, viaSdk.url)
+        assert.deepEqual(sdk.ready().publish, [])
+        sdk.ws.close()
+
+        const viaHttp = await mintOverHttp({ channels: ['a:1', 'b:1'] })
+        const http = await connect(viaHttp.token, viaHttp.url)
+        assert.deepEqual(http.ready().publish, ['a:1', 'b:1'])
+        http.ws.close()
+
+        await assert.rejects(
+            () => client.realtime.mintToken({ channels: ['a:1'], publish: ['b:1'] }),
+            refusal('publish_not_in_channels')
+        )
+        await assert.rejects(
+            () => client.realtime.mintToken({ channels: ['a:1'], publish: 'a:1' }),
+            refusal('invalid_publish')
+        )
+    })
+
+    it('refuses the mints the live service refuses, with its codes', async () => {
+        await assert.rejects(
+            () => client.realtime.mintToken({ channels: [] }),
+            refusal('channels_required')
+        )
+        await assert.rejects(
+            () => client.realtime.mintToken({ channels: ['x'.repeat(257)] }),
+            refusal('invalid_channel')
+        )
+        const many = Array.from({ length: 51 }, (_, i) => `c:${i}`)
+        await assert.rejects(
+            () => client.realtime.mintToken({ channels: many }),
+            refusal('too_many_channels', { limit: 50 })
+        )
+        await assert.rejects(
+            () => client.realtime.mintToken({ channels: ['a:1'], identity: { id: 'u1' } }),
+            refusal('invalid_identity')
+        )
+        await assert.rejects(
+            () => client.realtime.mintToken({ channels: ['a:1'], identity: 'u'.repeat(257) }),
+            refusal('invalid_identity')
+        )
+    })
+
+    it('delivers a server-side publish to a subscribed socket only, with no from', async () => {
         const { token, url } = await client.realtime.mintToken({ channels: ['game:a'] })
         const { ws, messages } = await connect(token, url)
 
@@ -273,35 +380,83 @@ describe('mock gateway — realtime', () => {
 
         assert.equal(delivered, 1)
         assert.equal(missed, 0)
-        assert.equal(messages.length, 1)
-        assert.deepEqual(messages[0], {
-            type: 'message',
-            channel: 'game:a',
-            payload: { event: { id: 7 } },
-        })
+        assert.deepEqual(messages, [
+            { type: 'message', channel: 'game:a', payload: { event: { id: 7 } } },
+        ])
         ws.close()
     })
 
-    it('reports presence and fans a client publish out to peers, not the sender', async () => {
-        const { token, url } = await client.realtime.mintToken({
+    it('reports presence and fans a client publish out to everyone, the sender included, stamped from', async () => {
+        const signedIn = await client.realtime.mintToken({
             channels: ['game:c'],
+            publish: ['game:c'],
             identity: 'p1',
         })
-        const a = await connect(token, url)
-        const b = await connect(token, url)
+        const anonymous = await client.realtime.mintToken({
+            channels: ['game:c'],
+            publish: ['game:c'],
+        })
+        const a = await connect(signedIn.token, signedIn.url)
+        const b = await connect(anonymous.token, anonymous.url)
 
         const presence = await client.realtime.presence('game:c')
         assert.equal(presence.length, 2)
-        assert.ok(presence.every((m) => m.identity === 'p1'))
+        assert.deepEqual(presence.map((m) => m.identity ?? null).sort(), ['p1', null].sort())
 
         a.ws.send(JSON.stringify({ type: 'publish', channel: 'game:c', payload: { hi: true } }))
+        b.ws.send(
+            JSON.stringify({ type: 'publish', channel: 'game:c', payload: { yo: 1 }, from: 'p1' })
+        )
         await settle()
 
-        assert.equal(a.messages.length, 0, 'publisher should not receive its own message')
-        assert.equal(b.messages.length, 1)
-        assert.deepEqual(b.messages[0].payload, { hi: true })
+        const fromA = { type: 'message', channel: 'game:c', payload: { hi: true }, from: 'p1' }
+        const anon = b.ready().from
+        assert.match(anon, /^anon:/)
+        const fromB = { type: 'message', channel: 'game:c', payload: { yo: 1 }, from: anon }
+        assert.deepEqual(a.messages, [fromA, fromB])
+        assert.deepEqual(b.messages, [fromA, fromB], 'a sender cannot set its own from')
         a.ws.close()
         b.ws.close()
+    })
+
+    it('answers a publish it does not grant and an unreadable frame with errors, sent to nobody', async () => {
+        const grant = await client.realtime.mintToken({
+            channels: ['game:e', 'feed:e'],
+            publish: ['game:e'],
+        })
+        const sender = await connect(grant.token, grant.url)
+        const peer = await connect(grant.token, grant.url)
+
+        sender.ws.send(JSON.stringify({ type: 'publish', channel: 'feed:e', payload: 1 }))
+        sender.ws.send('not json')
+        sender.ws.send(JSON.stringify({ type: 'subscribe', channel: 'game:e' }))
+        await settle()
+
+        assert.deepEqual(sender.messages, [
+            { type: 'error', error: 'publish_not_granted', channel: 'feed:e' },
+            { type: 'error', error: 'invalid_frame' },
+            { type: 'error', error: 'invalid_frame' },
+        ])
+        assert.deepEqual(peer.messages, [])
+        sender.ws.close()
+        peer.ws.close()
+    })
+
+    it('closes the socket with 4001 when its token ends', async () => {
+        // 2 s, signed in whole seconds: it ends within 1-2 s.
+        const { token, url } = await client.realtime.mintToken({ channels: ['game:z'], ttl: 2 })
+        const { closes } = await connect(token, url)
+        await new Promise((resolve, reject) => {
+            const end = Date.now() + 3000
+            const tick = () => {
+                if (closes.length) return resolve()
+                if (Date.now() > end) return reject(new Error('never closed'))
+                setTimeout(tick, 20)
+            }
+            tick()
+        })
+        assert.deepEqual(closes, [4001])
+        assert.equal(await client.realtime.publish('game:z', {}), 0)
     })
 
     it('rejects a WebSocket opened with a bad token', async () => {
