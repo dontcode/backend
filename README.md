@@ -76,8 +76,10 @@ curl https://backend.dontcode.co/api/v1/info \
   -H "X-App-Url: https://your-app.com"
 ```
 
-An address another project already uses is skipped, and typing it on the Deploy page
-says it is taken.
+An address DontCode serves for another app (its own address or a custom domain) is
+skipped, and typing it on the Deploy page says it is taken. Any other address can be
+listed by more than one project, and it never stops another project, a custom domain
+or a `dontcode.cafe` name.
 
 ## Local development (the mock gateway)
 
