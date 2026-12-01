@@ -49,6 +49,36 @@ const client = dontcode({
 If no key is set in either place, requests fail naturally with the gateway's
 `401 Missing API key`.
 
+### Your app's address
+
+The project's Deploy page in the DontCode console lists the addresses your app runs
+at, with when it last called from each, and you pick the primary one: the console's
+Home shows your app there and takes its thumbnail there. Nothing needs registering:
+once the client knows the app's address it sends it on every request as `X-App-Url`,
+and the gateway records its https origin (never a local one) for the key's project.
+
+The client takes the `appUrl` option, else `DONTCODE_APP_URL`, else the address
+Vercel, Netlify, Render, Railway, Fly.io and Koyeb give the app. Cloudflare,
+Cloudtype, Cafe24 and DigitalOcean give it none it can read, so set it there (on
+DigitalOcean, `DONTCODE_APP_URL=${APP_URL}` fills it in), or add the address on the
+Deploy page. Pass `appUrl: ''` to send none.
+
+```bash
+DONTCODE_APP_URL=https://your-app.com
+```
+
+Code that calls the gateway without this package sends the header itself, on any
+request (one an hour keeps the address's last call current):
+
+```bash
+curl https://backend.dontcode.co/api/v1/info \
+  -H "Authorization: Bearer $DONTCODE_API_KEY" \
+  -H "X-App-Url: https://your-app.com"
+```
+
+An address another project already uses is skipped, and typing it on the Deploy page
+says it is taken.
+
 ## Local development (the mock gateway)
 
 You don't need the hosted backend to build against this SDK. Because the SDK is a
