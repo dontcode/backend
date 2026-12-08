@@ -97,7 +97,7 @@ export function isQuotaRefusal(status: number, hints?: RateLimitHints): boolean 
  * a request, so a namespace named here and the one named on the wire are always
  * the same value.
  */
-const NESTED_NAMESPACES = ['auth/device/start', 'db/migrate']
+const NESTED_NAMESPACES = ['db/migrate']
 
 /**
  * The namespace a request path spends from. A fallback only: it is a guess, and

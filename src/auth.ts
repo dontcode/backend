@@ -54,13 +54,14 @@ function capabilityHeaders(botCheck: BotCheckOption | undefined, mfaForm: boolea
 }
 
 /** Shape of `GET /api/v1/info`: validates the credential and reports what it
- *  can do. For device tokens, capabilities follow the signed-in user's role. */
+ *  can do. A project API key is the one credential, with full access, so it
+ *  names no role or person. */
 export interface InfoResult {
     project: { id: string; name: string | null }
     credential: {
-        type: 'api_key' | 'device'
-        role: string | null
-        user_id: string | null
+        type: 'api_key'
+        role: null
+        user_id: null
     }
     capabilities: Record<string, boolean>
 }
@@ -209,9 +210,8 @@ export class AuthApi {
         )
     }
 
-    /** Validate the current credential (API key or device token) and report the
-     *  project, the caller's role, and which capabilities that role grants.
-     *  Backs the MCP "is my session still good" check. */
+    /** Validate the API key and report the project and which capabilities the
+     *  key grants (all of them). */
     info(): Promise<InfoResult> {
         return this.transport.get<InfoResult>('/api/v1/info')
     }

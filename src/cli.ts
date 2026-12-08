@@ -1,99 +1,50 @@
 #!/usr/bin/env node
 /**
- * `dontcode` — the developer CLI for DontCode Backend.
+ * `dontcode`: says how DontCode connects to AI tools now.
  *
- *   dontcode mcp                 # run the MCP server on stdio (for Claude Code etc.)
- *   dontcode login               # sign in via the browser, cache a device token
- *   dontcode logout              # forget the cached token
- *   dontcode status              # show the current session
- *
- * The gateway origin comes from DONTCODE_API_URL (default https://backend.dontcode.co).
- * For non-interactive use, set DONTCODE_API_KEY and skip `login` entirely.
+ * Its own server (`dontcode mcp`) and browser sign-in (`login`, `logout`,
+ * `status`) went in 0.2.23 (the editor's docs/plans/one-ai-apps-server.md,
+ * step 6): Claude Code, Cursor and other coding tools reach a person's apps
+ * through www.dontcode.co/ai, as ChatGPT and Claude do, and an app's own code
+ * uses this package with its project key. Every command prints the way in, to
+ * stderr for `mcp` so a tool still launching it shows why it stopped.
  */
-import { login } from './auth-device'
-import { clearCredential, resolveActiveToken } from './credentials'
-import { dontcode } from './client'
-import { isDontCodeError } from './errors'
-import { startMcpServer } from './mcp/server'
 
-function baseUrl(): string {
-    return (process.env.DONTCODE_API_URL || 'https://backend.dontcode.co').replace(/\/+$/, '')
-}
+const AI_ADDRESS = 'https://www.dontcode.co/ai'
 
-const HELP = `dontcode — developer CLI for DontCode Backend
+const CONNECT = `DontCode connects to your AI tools by one address: ${AI_ADDRESS}
 
-Usage: dontcode <command>
+  Claude Code   Add DontCode in Claude (claude.ai: Customize, Connectors).
+                Claude Code signed in with the same Claude account has it too.
+                On an API key instead, run:
+                  claude mcp add --transport http dontcode ${AI_ADDRESS}
+  Cursor and other coding tools
+                Add a server with that address in the tool's settings.
 
-Commands:
-  mcp        Run the MCP server on stdio (configure this in your AI tool)
-  login      Sign in through the browser and cache a short-lived token
-  logout     Remove the cached token for the current gateway
-  status     Show the current session (project, role, capabilities)
-  help       Show this help
+Remove any old "dontcode" entry that runs "npx dontcode mcp" from .mcp.json or
+.cursor/mcp.json. Signing in with a code from the browser is gone.
 
-Environment:
-  DONTCODE_API_URL   Gateway origin (default https://backend.dontcode.co)
-  DONTCODE_API_KEY   A dc_ project key for non-interactive use (skips login)
-  DONTCODE_CONFIG_DIR  Where the cached token lives (default ~/.dontcode)
+Your app's own code uses this package with its key: DONTCODE_API_KEY, made on
+API Keys in your project, and DONTCODE_API_URL.
+
+Every step: https://www.dontcode.co/en/docs/ai-apps
 `
 
-async function cmdLogin(): Promise<void> {
-    const cred = await login({
-        baseUrl: baseUrl(),
-        clientName: 'dontcode CLI',
-        log: (m) => process.stderr.write(m),
-    })
-    process.stderr.write(
-        `\nSigned in. Project ${cred.project_id}, token valid until ${cred.expires_at}.\n`
-    )
+const command = process.argv[2]
+switch (command) {
+    case undefined:
+    case 'help':
+    case '-h':
+    case '--help':
+        process.stdout.write(CONNECT)
+        break
+    case 'mcp':
+        // A tool that launched the old server reads stdout as its protocol, so
+        // the words go to stderr, where it shows them, and the run fails.
+        process.stderr.write(CONNECT)
+        process.exit(1)
+        break
+    default:
+        process.stderr.write(CONNECT)
+        process.exit(1)
 }
-
-async function cmdStatus(): Promise<void> {
-    const active = resolveActiveToken(baseUrl())
-    if (!active.token) {
-        process.stdout.write('Not signed in. Run `dontcode login`.\n')
-        return
-    }
-    try {
-        const info = await dontcode({ apiKey: active.token, baseUrl: baseUrl() }).auth.info()
-        process.stdout.write(
-            JSON.stringify({ source: active.source, ...info }, null, 2) + '\n'
-        )
-    } catch (err) {
-        const message = isDontCodeError(err) ? err.message : String(err)
-        process.stdout.write(`Session invalid: ${message}\n`)
-    }
-}
-
-async function main(): Promise<void> {
-    const command = process.argv[2]
-    switch (command) {
-        case 'mcp':
-            await startMcpServer()
-            break
-        case 'login':
-            await cmdLogin()
-            break
-        case 'logout':
-            clearCredential(baseUrl())
-            process.stdout.write('Signed out.\n')
-            break
-        case 'status':
-            await cmdStatus()
-            break
-        case undefined:
-        case 'help':
-        case '-h':
-        case '--help':
-            process.stdout.write(HELP)
-            break
-        default:
-            process.stderr.write(`Unknown command: ${command}\n\n${HELP}`)
-            process.exit(1)
-    }
-}
-
-main().catch((err) => {
-    process.stderr.write((err instanceof Error ? err.message : String(err)) + '\n')
-    process.exit(1)
-})

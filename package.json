@@ -1,6 +1,6 @@
 {
     "name": "dontcode",
-    "version": "0.2.22",
+    "version": "0.2.23",
     "description": "Public SDK for DontCode Backend. A thin, typed proxy over the v1 HTTP gateway.",
     "keywords": [
         "dontcode",
@@ -41,18 +41,6 @@
             "require": "./dist/mock/index.cjs",
             "default": "./dist/mock/index.js"
         },
-        "./mcp": {
-            "types": "./dist/mcp/index.d.ts",
-            "import": "./dist/mcp/index.js",
-            "require": "./dist/mcp/index.cjs",
-            "default": "./dist/mcp/index.js"
-        },
-        "./node": {
-            "types": "./dist/node.d.ts",
-            "import": "./dist/node.js",
-            "require": "./dist/node.cjs",
-            "default": "./dist/node.js"
-        },
         "./browser": {
             "types": "./dist/browser/index.d.ts",
             "import": "./dist/browser/index.js",
@@ -78,14 +66,12 @@
     ],
     "devDependencies": {
         "@electric-sql/pglite": "0.5.3",
-        "@modelcontextprotocol/sdk": "1.32.2",
         "@trivago/prettier-plugin-sort-imports": "6.0.0",
         "@types/node": "24.10.1",
         "prettier": "3.6.2",
         "prettier-plugin-tailwindcss": "0.7.1",
         "tsup": "8.5.1",
-        "typescript": "5.9.3",
-        "zod": "4.6.7"
+        "typescript": "5.9.3"
     },
     "optionalDependencies": {
         "@electric-sql/pglite": "0.5.3"

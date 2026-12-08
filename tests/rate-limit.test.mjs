@@ -1,5 +1,4 @@
 import { dontcode, isDontCodeError } from '../dist/index.js'
-import { startDeviceAuth } from '../dist/node.js'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
@@ -159,31 +158,6 @@ describe('namespaces agree with the names the gateway reports', () => {
         // The small migrate budget must never overwrite the big db one.
         assert.equal(client.rateLimit.status('db').remaining, 590)
         assert.equal(client.rateLimit.status('db/migrate').remaining, 2)
-    })
-
-    it('gives the device-auth bootstrap its own namespace, matching the gateway', async () => {
-        mockResponse({
-            status: 429,
-            body: {
-                error: 'Rate limit exceeded. Try again in 30s.',
-                rate_limit: true,
-                timeleft: 30,
-                scope: 'auth/device/start',
-            },
-            headers: { ...budget({ limit: 20, remaining: 0, reset: 30 }), 'Retry-After': 30 },
-        })
-
-        const err = await startDeviceAuth('https://example.test', 'Test Tool').then(
-            () => null,
-            (e) => e
-        )
-
-        assert.ok(isDontCodeError(err))
-        // Bootstrap has its own IP-keyed budget; filing it under `auth` would
-        // report a budget the caller never spent from.
-        assert.equal(err.rateLimit.namespace, 'auth/device/start')
-        assert.equal(err.scope, err.rateLimit.namespace)
-        assert.equal(err.retryAfter, 30)
     })
 })
 
@@ -404,7 +378,12 @@ describe('a budget the gateway names rather than the path implies', () => {
         const client = dontcode({ apiKey: 'dc_test' })
         mockResponse({
             status: 429,
-            body: { error: 'Rate limit exceeded.', rate_limit: true, timeleft: 8, scope: 'db/write' },
+            body: {
+                error: 'Rate limit exceeded.',
+                rate_limit: true,
+                timeleft: 8,
+                scope: 'db/write',
+            },
             headers: { 'RateLimit-Scope': 'db/write', 'Retry-After': 8 },
         })
 

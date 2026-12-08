@@ -149,46 +149,29 @@ those roles. The default role is what anyone who signs up gets, so never let it 
 staff page: check a role your code gives only through an invite or Users > People (Add me gives it
 to you), and keep your own email address out of your code.
 
-## MCP server (Claude Code and other AI tools)
+## AI tools (Claude Code, Cursor and others)
 
-This package ships an MCP server so an AI agent can work on a DontCode project
-directly: sign in from the terminal, query and update the database, run
-migrations, and manage files. It runs over stdio, so the tool launches it for
-you.
+AI tools reach your DontCode apps through one address, `https://www.dontcode.co/ai`, the
+same way ChatGPT and Claude do: they read an app's data and files and send every change to
+Insight, for every app you are on, after you allow them once.
 
-```jsonc
-// .mcp.json (Claude Code)
-{
-    "mcpServers": {
-        "dontcode": {
-            "command": "npx",
-            "args": ["-y", "dontcode", "mcp"],
-        },
-    },
-}
-```
+- **Claude Code**: add DontCode in Claude (claude.ai, Customize, Connectors). Claude Code
+  signed in with the same Claude account has it too. On an API key instead:
 
-On first use the agent calls the `auth_login` tool, which opens your browser.
-You confirm a short code, pick a project, and approve; the browser hands a
-short-lived, project-scoped token back to the terminal (cached under
-`~/.dontcode`). The token is bound to your user, and the gateway enforces your
-project role on every request, so the agent can never do more than you can.
+    ```bash
+    claude mcp add --transport http dontcode https://www.dontcode.co/ai
+    ```
 
-CLI equivalents:
+- **Cursor and other coding tools**: add a server with that address in the tool's settings.
 
-```bash
-npx dontcode login    # browser sign-in
-npx dontcode status   # project + role + capabilities
-npx dontcode logout   # forget the cached token
-```
+Every step: https://www.dontcode.co/en/docs/ai-apps. Your app's own code uses this package
+with its project key (`DONTCODE_API_KEY`, made on API Keys), and changes its tables with
+`client.db.migrate({ sql })`.
 
-For non-interactive use (CI), set `DONTCODE_API_KEY` to a `dc_` project key and
-skip `login`. Set `DONTCODE_API_URL` to target a non-default gateway.
-
-Tools: `auth_login`, `auth_wait`, `auth_status`, `auth_logout`, `db_query`,
-`db_insert`, `db_update`, `db_delete`, `db_migrate`, `storage_list`,
-`storage_get_url`, `storage_temporary_url`, `storage_upload`, `storage_remove`,
-`storage_move`. Writes and deletes are annotated so the agent confirms first.
+Until 0.2.23 this package ran its own server (`dontcode mcp`) and signed in with a code from
+the browser (`dontcode login`). Both are gone: remove a `dontcode` entry that runs
+`npx dontcode mcp` from `.mcp.json` or `.cursor/mcp.json`. Running `npx dontcode` prints the
+way in.
 
 ## Auth
 
@@ -591,8 +574,7 @@ checks the caller may (an admin). `markdownText` is the only content field: ther
 
 > The local mock gateway (`dontcode-mock`) covers auth, database, storage, cache,
 > realtime, notifications (sends are checked and logged, never delivered; the owner is
-> `owner@example.com`), payments and AI. The MCP server currently covers auth, database,
-> and storage.
+> `owner@example.com`), payments and AI.
 
 ## Payments
 

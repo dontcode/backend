@@ -1,16 +1,12 @@
 import { dontcode, isDontCodeError } from '../dist/index.js'
-import { createMcpServer } from '../dist/mcp/index.js'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
 /**
  * A plan's quota used up for its period (the month's database reads or
  * writes, the day's or month's emails) arrives as a 429, the same status as a
- * rate limit, but no wait clears it. These tests pin that the SDK and the MCP
- * server tell the two apart, so neither a BYOC app nor an agent retries a
- * quota on a timer.
+ * rate limit, but no wait clears it. These tests pin that the SDK tells the
+ * two apart, so a BYOC app never retries a quota on a timer.
  */
 
 let nextResponse = null
@@ -164,54 +160,5 @@ describe('a used-up quota in the SDK', () => {
         const notFound = await refusal(client.db.orders.find())
         assert.equal(notFound.quotaExceeded, false)
         assert.equal(notFound.rateLimited, false)
-    })
-})
-
-describe('a used-up quota through the MCP server', () => {
-    /** The real server, driven in-process by a real MCP client, as an AI tool would. */
-    async function connect() {
-        process.env.DONTCODE_API_KEY = 'dc_test'
-        process.env.DONTCODE_API_URL = 'https://gateway.test'
-        const server = createMcpServer()
-        const client = new Client({ name: 'quota-test', version: '0.0.0' })
-        const [serverSide, clientSide] = InMemoryTransport.createLinkedPair()
-        await Promise.all([server.connect(serverSide), client.connect(clientSide)])
-        return client
-    }
-
-    const textOf = (result) => result.content.map((c) => c.text).join('\n')
-
-    it('tells the agent a used-up quota is not a rate limit and not to retry it', async () => {
-        const mcp = await connect()
-        mockResponse(dbQuota('writes'))
-
-        const result = await mcp.callTool({
-            name: 'db_insert',
-            arguments: { table: 'orders', data: { total: 1 } },
-        })
-
-        assert.equal(result.isError, true)
-        const text = textOf(result)
-        assert.match(text, /month's database writes/)
-        assert.match(text, /not a rate limit/)
-        assert.match(text, /do not retry/)
-        assert.doesNotMatch(text, /Rate limited|Wait \d+s/)
-        await mcp.close()
-    })
-
-    it('still tells the agent how long to wait on a per-minute rate limit', async () => {
-        const mcp = await connect()
-        mockResponse(rateLimit)
-
-        const result = await mcp.callTool({
-            name: 'db_query',
-            arguments: { table: 'orders' },
-        })
-
-        assert.equal(result.isError, true)
-        const text = textOf(result)
-        assert.match(text, /^Rate limited\./)
-        assert.match(text, /Wait 30s before retrying/)
-        await mcp.close()
     })
 })
