@@ -1,8 +1,7 @@
-import assert from 'node:assert/strict'
-import { afterEach, beforeEach, describe, it } from 'node:test'
-
 import { dontcode } from '../dist/index.js'
 import { startMockServer } from '../dist/mock/index.js'
+import assert from 'node:assert/strict'
+import { afterEach, beforeEach, describe, it } from 'node:test'
 
 /**
  * The buyer's receipt page a Backend app mounts at /r/<number>: read through
@@ -115,6 +114,46 @@ describe('payments.handleReceiptRequest', () => {
         assert.equal(res.headers.get('cache-control'), 'private, no-store')
         assert.equal(res.headers.get('referrer-policy'), 'no-referrer')
         assert.match(res.headers.get('x-robots-tag'), /noindex/)
+    })
+
+    it("says why on a refund's receipt, and only there", async () => {
+        const draw = async (view) => {
+            answers.push(json({ ...VIEW, ...view }))
+            const res = await client().payments.handleReceiptRequest(
+                pageRequest('/r/2292-7165-6932?t=tok_abc')
+            )
+            return res.text()
+        }
+
+        const refund = await draw({
+            kind: 'refund',
+            locale: 'en',
+            refundReason: 'Out of stock (size M)',
+        })
+        assert.ok(refund.includes('<dt>Reason</dt><dd>Out of stock (size M)</dd>'))
+        assert.ok(
+            (await draw({ kind: 'refund', refundReason: '품절' })).includes(
+                '<dt>사유</dt><dd>품절</dd>'
+            )
+        )
+
+        // No reason given, or an older service that never sends the field: no row.
+        assert.ok(
+            !(await draw({ kind: 'refund', locale: 'en', refundReason: null })).includes('Reason')
+        )
+        assert.ok(!(await draw({ kind: 'refund', locale: 'en' })).includes('Reason'))
+        // A sale never says why, whatever the service sent.
+        assert.ok(
+            !(await draw({ locale: 'en', refundReason: 'Out of stock' })).includes('Out of stock')
+        )
+
+        const typed = await draw({
+            kind: 'refund',
+            locale: 'en',
+            refundReason: '<img src=x onerror=alert(6)>',
+        })
+        assert.ok(!typed.includes('<img src=x'))
+        assert.ok(typed.includes('&lt;img src=x onerror=alert(6)&gt;'))
     })
 
     it("answers a 404 page for a wrong token, in the buyer's browser language", async () => {

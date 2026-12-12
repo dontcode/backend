@@ -177,7 +177,14 @@ export class PaymentsApi {
         return htmlResponse(renderReceiptPage(view, nonce), 200, nonce)
     }
 
-    /** Refund a payment, fully (omit `amount`) or partially. Idempotent. */
+    /**
+     * Refund a payment, fully (omit `amount`) or partially: a one-time payment
+     * or a subscription's charge (a refund never ends the subscription).
+     * Idempotent. Refunds close 7 days after payment, the day of payment not
+     * counted, in Korean days: past that it throws a `DontCodeError` with
+     * status 409 and code `REFUND_WINDOW_CLOSED`. While another refund of the
+     * same payment runs, 409 with `REFUND_IN_PROGRESS`.
+     */
     async refund(params: RefundInput): Promise<RefundResult> {
         // The wire uses snake_case `already_refunded`; normalize to the SDK's shape.
         const d = await this.transport.json<Record<string, unknown>>(

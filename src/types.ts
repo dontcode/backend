@@ -547,7 +547,7 @@ export interface RefundInput {
     paymentId: string
     /** Amount to refund. Omit for a full refund of the remaining balance. */
     amount?: number
-    /** Reason for the refund. Required. */
+    /** Reason for the refund. Required. Your own record: the buyer's receipt never shows it. */
     reason: string
 }
 
@@ -908,6 +908,12 @@ export interface ClientReceiptView {
     amount: number
     paidAt: string
     refundedAt: string | null
+    /**
+     * Why a refund was made, already in the receipt's language: the reason
+     * the owner gave when they refunded in DontCode. Null, or missing from an
+     * older service, on a sale and on any other refund.
+     */
+    refundReason?: string | null
     /** The method's code ('card', 'kakaopay', ...), else the provider's own word. */
     paymentMethod: string | null
     /** Card brand and last four, when the provider reported them. */

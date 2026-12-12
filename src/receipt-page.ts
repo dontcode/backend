@@ -28,6 +28,7 @@ const WORDS = {
         refund: 'Refund',
         paidOn: 'Paid on',
         refundedOn: 'Refunded on',
+        reason: 'Reason',
         method: 'Payment method',
         issuedBy: 'Issued by',
         billedTo: 'Billed to',
@@ -70,6 +71,7 @@ const WORDS = {
         refund: '환불',
         paidOn: '결제일',
         refundedOn: '환불일',
+        reason: '사유',
         method: '결제 수단',
         issuedBy: '발행자',
         billedTo: '구매자',
@@ -113,6 +115,7 @@ const WORDS = {
         refund: '退款',
         paidOn: '支付时间',
         refundedOn: '退款时间',
+        reason: '原因',
         method: '支付方式',
         issuedBy: '商家',
         billedTo: '买家',
@@ -155,6 +158,7 @@ const WORDS = {
         refund: '返金',
         paidOn: 'お支払い日時',
         refundedOn: '返金日時',
+        reason: '理由',
         method: 'お支払い方法',
         issuedBy: '発行者',
         billedTo: '購入者',
@@ -409,6 +413,9 @@ export function renderReceiptPage(view: ClientReceiptView, nonce: string): strin
     ]
     if (method) meta.push([w.method, method])
     if (refunded && view.refundedAt) meta.push([w.refundedOn, formatDate(view.refundedAt, lang)])
+    // Only a refund's own receipt says why, and only in the words the service wrote for it.
+    const reason = typeof view.refundReason === 'string' ? view.refundReason.trim() : ''
+    if (view.kind === 'refund' && reason) meta.push([w.reason, reason])
 
     const issuerLines: string[] = [`<p>${escapeHtml(issuer.businessName || issuer.appName)}</p>`]
     const issuerFacts: Array<[string, string | null]> = [
