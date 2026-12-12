@@ -173,6 +173,34 @@ the browser (`dontcode login`). Both are gone: remove a `dontcode` entry that ru
 `npx dontcode mcp` from `.mcp.json` or `.cursor/mcp.json`. Running `npx dontcode` prints the
 way in.
 
+### Bring an app you made elsewhere
+
+```bash
+npx dontcode bring              # this folder
+npx dontcode bring ./my-app --about "Bookings for my salon"
+```
+
+`bring` sends a folder's code to DontCode, and Insight rebuilds it there as a new app, the way
+a coding agent sends one with `upload_code`. The first time, your browser opens DontCode to sign
+you in and allow it, as it does for Claude Code; the sign-in is kept for 30 days in your config
+folder (`~/.config/dontcode`, or `%APPDATA%\dontcode` on Windows), readable by you alone.
+`npx dontcode logout` ends it, and so does removing it under Connections in DontCode.
+
+- **What goes:** in a git repository, what git keeps (`.gitignore` decides); in any other
+  folder, everything but `node_modules`, a virtual environment and other dependency folders.
+  Never a hidden file (`.env`, `.git`), a secrets file (a private key, a certificate, a cloud
+  credentials file) or a link, and nothing over the 500 MB one app brings. The command names
+  what it leaves out. DontCode blanks any key still written into the code before it keeps it.
+- **What the app is:** read from the folder (`package.json`'s description, then
+  `pyproject.toml`'s, then the README's title and first paragraph); `--about` says it instead.
+- **What happens:** code with pages or styles of its own keeps its look, and the app is made at
+  once; the command prints its link and DontCode tells you when its first build is live. Code
+  with none (an API, a backend) gets designs written first, and the command opens DontCode for
+  you to pick one and press Create.
+
+To keep your own code and use DontCode for its sign-in, database, files, payments and email
+instead, make a Backend Project and use this package with its key, above.
+
 ## Auth
 
 The API key (`Authorization: Bearer dc_…`) identifies your **project** and is sent on
