@@ -244,6 +244,14 @@ if (login.mfa_required) {
 const { user } = await client.auth.me({ accessToken })
 ```
 
+Sign out ends that one sign-in on the platform, so a copy of the token stops working too; the
+person's other devices stay signed in. Clear your cookie whatever it answers:
+
+```ts
+await client.auth.logout({ accessToken, request }).catch(() => {}) // { success, ended }
+// then clear your session cookie (clearSessionCookie())
+```
+
 MFA enrollment (signed-in user):
 
 ```ts

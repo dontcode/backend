@@ -188,6 +188,11 @@ export class SessionVerifier {
         this.verifyTimeoutMs = options.verifyTimeoutMs ?? DEFAULT_VERIFY_TIMEOUT_MS
     }
 
+    /** Drops a token's cached answer, as at sign-out. */
+    forget(accessToken: string): void {
+        this.cache.delete?.(accessToken)
+    }
+
     async getSession({
         accessToken,
         mode = 'optimistic',

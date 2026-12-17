@@ -154,6 +154,8 @@ function mintToken(user: MockUser): { AccessToken: string; ExpiresIn: number } {
         claims: user.claims,
         iat: now,
         exp: now + ACCESS_TOKEN_TTL_SECONDS,
+        // The sign-in this token belongs to, as the live platform's tokens carry.
+        sid: randomUUID(),
     }
     return {
         AccessToken: `${b64url(header)}.${b64url(payload)}.${b64url('dontcode-mock')}`,
@@ -161,7 +163,7 @@ function mintToken(user: MockUser): { AccessToken: string; ExpiresIn: number } {
     }
 }
 
-function decodeToken(token: string): { sub: string; exp?: number } | null {
+function decodeToken(token: string): { sub: string; exp?: number; sid?: string } | null {
     const parts = token.split('.')
     if (parts.length < 2) return null
     try {
@@ -231,6 +233,8 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
     // ── Auth store (users), persisted to disk unless ephemeral.
     const authFile = join(dataDir, 'auth.json')
     const users = new Map<string, MockUser>()
+    // Sign-ins ended by logout, for as long as the mock runs.
+    const endedSignIns = new Set<string>()
     if (!ephemeral && existsSync(authFile)) {
         try {
             const saved: MockUser[] = JSON.parse(readFileSync(authFile, 'utf8'))
@@ -621,7 +625,11 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
 
             case 'me': {
                 const decoded = accessToken ? decodeToken(accessToken) : null
-                if (!decoded || (decoded.exp && Date.now() / 1000 >= decoded.exp)) {
+                if (
+                    !decoded ||
+                    (decoded.exp && Date.now() / 1000 >= decoded.exp) ||
+                    (decoded.sid && endedSignIns.has(decoded.sid))
+                ) {
                     sendJson(res, 200, { user: null })
                     return
                 }
@@ -633,6 +641,24 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
                 sendJson(res, 200, {
                     user: { id: user.id, email: user.email, role: user.role, claims: user.claims },
                 })
+                return
+            }
+
+            // Ends this one sign-in, as the live gateway does: `me` refuses
+            // the token after it, and the person's other sign-ins stay.
+            case 'logout': {
+                const decoded = accessToken ? decodeToken(accessToken) : null
+                if (!decoded) {
+                    sendJson(res, 401, { success: false, error: 'Not signed in' })
+                    return
+                }
+                const live = !decoded.exp || Date.now() / 1000 < decoded.exp
+                if (!live || !decoded.sid) {
+                    sendJson(res, 200, { success: true, ended: false })
+                    return
+                }
+                endedSignIns.add(decoded.sid)
+                sendJson(res, 200, { success: true, ended: true })
                 return
             }
 

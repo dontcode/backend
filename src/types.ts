@@ -163,6 +163,17 @@ export interface MeResult {
     user: CurrentUser | null
 }
 
+export interface LogoutResult {
+    success: boolean
+    /**
+     * True when the platform ended that sign-in: a copy of its token is refused
+     * everywhere within a minute. False when there was nothing to end (an
+     * expired token, or one signed before sign-ins had ids, which lasts until
+     * its own expiry).
+     */
+    ended: boolean
+}
+
 export interface MfaChallengeInput extends ForVisitor {
     challengeToken: string
     code?: string

@@ -243,6 +243,7 @@ describe('every call made for a visitor names them', () => {
         'mfa.enrollConfirm': (c) => c.auth.mfa.enrollConfirm({ accessToken, code: '1', request }),
         'mfa.disable': (c) => c.auth.mfa.disable({ accessToken, code: '1', request }),
         me: (c) => c.auth.me({ accessToken, request }),
+        logout: (c) => c.auth.logout({ accessToken, request }),
         'getSession (verified)': (c) =>
             c.auth.getSession({ accessToken, mode: 'verified', request }),
         'sessionFromCookies (verified)': (c) =>

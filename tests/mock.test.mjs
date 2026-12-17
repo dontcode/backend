@@ -154,6 +154,34 @@ describe('mock gateway — auth', () => {
         )
     })
 
+    it('signing out ends that sign-in, and only that one', async () => {
+        await client.auth.signup({ email: 'two@b.com', password: 'pw' })
+        const phone = (await client.auth.login({ email: 'two@b.com', password: 'pw' })).tokens
+        const laptop = (await client.auth.login({ email: 'two@b.com', password: 'pw' })).tokens
+
+        const out = await client.auth.logout({ accessToken: phone.AccessToken })
+        assert.deepEqual(out, { success: true, ended: true })
+        assert.equal((await client.auth.me({ accessToken: phone.AccessToken })).user, null)
+        assert.equal(
+            (await client.auth.me({ accessToken: laptop.AccessToken })).user?.email,
+            'two@b.com'
+        )
+    })
+
+    it('ends nothing for a token from before sign-ins had ids', async () => {
+        await client.auth.signup({ email: 'old@b.com', password: 'pw' })
+        const { tokens } = await client.auth.login({ email: 'old@b.com', password: 'pw' })
+        const [header, payload] = tokens.AccessToken.split('.')
+        const { sid: _sid, ...claims } = JSON.parse(Buffer.from(payload, 'base64url').toString())
+        const old = `${header}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`
+
+        assert.deepEqual(await client.auth.logout({ accessToken: old }), {
+            success: true,
+            ended: false,
+        })
+        assert.equal((await client.auth.me({ accessToken: old })).user?.email, 'old@b.com')
+    })
+
     it('refuses account deletion without a session', async () => {
         await assert.rejects(
             () => client.auth.requestAccountDeletion({ accessToken: 'not.a.token' }),

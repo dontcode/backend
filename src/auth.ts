@@ -16,6 +16,7 @@ import type {
     ForgotPasswordInput,
     LoginInput,
     LoginResult,
+    LogoutResult,
     MeResult,
     MfaChallengeInput,
     MfaDisableInput,
@@ -225,6 +226,25 @@ export class AuthApi {
             {},
             { accessToken: input.accessToken, timeoutMs: input.timeoutMs, request: input.request }
         )
+    }
+
+    /**
+     * Sign the person out: the platform ends this one sign-in, so a copy of the
+     * token stops working too, and their other devices stay signed in. Clear
+     * your own cookie whatever this answers: a 503 means the sign-in could not
+     * be ended right now, and the token then lasts until it expires. This
+     * client's `getSession` forgets the token either way.
+     */
+    async logout(input: { accessToken: string } & ForVisitor): Promise<LogoutResult> {
+        try {
+            return await this.transport.json<LogoutResult>(
+                `${AUTH_BASE}/logout`,
+                {},
+                { accessToken: input.accessToken, request: input.request }
+            )
+        } finally {
+            this.sessions.forget(input.accessToken)
+        }
     }
 
     /**

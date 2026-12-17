@@ -1,6 +1,3 @@
-import assert from 'node:assert/strict'
-import { afterEach, beforeEach, describe, it } from 'node:test'
-
 import {
     DontCodeError,
     clearSessionCookie,
@@ -10,6 +7,8 @@ import {
     readSessionToken,
     serializeSessionCookie,
 } from '../dist/index.js'
+import assert from 'node:assert/strict'
+import { afterEach, beforeEach, describe, it } from 'node:test'
 
 /**
  * The session helpers are the fix for "auth guard stalls 20s then false-logs-out
@@ -195,6 +194,37 @@ describe('auth.getSession', () => {
         const second = await client.auth.getSession({ accessToken: token, mode: 'verified' })
         assert.equal(second.verified, true)
         assert.equal(calls.length, 1) // served from cache, no second round-trip
+    })
+
+    it('logout ends the sign-in and forgets the cached session, even when it fails', async () => {
+        fetchImpl = async () => okJson({ user: { id: 'u1', email: 'a@b.co', role: 'admin' } })
+        const client = dontcode({ apiKey: 'dc_test' })
+        const token = futureToken({ sid: 'phone-sign-in-000001' })
+        await client.auth.getSession({ accessToken: token, mode: 'verified' })
+        assert.equal(calls.length, 1)
+
+        fetchImpl = async () => okJson({ success: true, ended: true })
+        const out = await client.auth.logout({ accessToken: token })
+        assert.deepEqual(out, { success: true, ended: true })
+        assert.equal(calls[1].url, 'https://backend.dontcode.co/api/v1/auth/logout')
+        assert.equal(calls[1].init.method, 'POST')
+        assert.equal(calls[1].init.headers['X-Access-Token'], token)
+        assert.equal(calls[1].init.body, '{}')
+
+        fetchImpl = async () => okJson({ user: null })
+        const after = await client.auth.getSession({ accessToken: token, mode: 'verified' })
+        assert.equal(after.status, 'anonymous')
+        assert.equal(calls.length, 3) // asked again, not served from the cache
+
+        const other = futureToken({ sid: 'laptop-sign-in-00001' })
+        assert.notEqual(other, token)
+        fetchImpl = async () => okJson({ user: { id: 'u1', email: 'a@b.co', role: 'admin' } })
+        await client.auth.getSession({ accessToken: other, mode: 'verified' })
+        fetchImpl = async () => okJson({ success: false, error: 'down' }, 503)
+        await assert.rejects(() => client.auth.logout({ accessToken: other }))
+        fetchImpl = async () => okJson({ user: null })
+        const afterFailed = await client.auth.getSession({ accessToken: other, mode: 'verified' })
+        assert.equal(afterFailed.status, 'anonymous')
     })
 
     it('verified mode treats a real 401 as signed out', async () => {
