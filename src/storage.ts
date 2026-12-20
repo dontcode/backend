@@ -2,6 +2,7 @@ import { Transport } from './http'
 import type {
     DownloadResult,
     ListResult,
+    MoveOptions,
     PresignResult,
     StorageBucket,
     StorageObject,
@@ -49,9 +50,17 @@ export class BucketClient {
         return this.op<{ deleted: number }>('remove', { paths })
     }
 
-    /** Move/rename an object within the bucket. */
-    move(from: string, to: string): Promise<{ object: StorageObject }> {
-        return this.op<{ object: StorageObject }>('move', { from, to })
+    /**
+     * Move/rename an object within the bucket. A file already at `to` is never written over
+     * unasked: the call fails with a 409 `NAME_TAKEN` (`err.body.path` names it) unless
+     * `onClash` says `replace` or `keep_both`. `object.key` says where it went.
+     */
+    move(from: string, to: string, options: MoveOptions = {}): Promise<{ object: StorageObject }> {
+        return this.op<{ object: StorageObject }>('move', {
+            from,
+            to,
+            ...(options.onClash ? { onClash: options.onClash } : {}),
+        })
     }
 
     createFolder(path: string): Promise<{ created: string }> {

@@ -445,6 +445,10 @@ const { url } = await priv.getTemporaryUrl('invoices/2026.pdf', 600) // signed, 
 const { body, contentType } = await priv.download('invoices/2026.pdf') // base64, ≤ 8 MB
 await priv.remove(['invoices/old.pdf'])
 await priv.move('a.pdf', 'archive/a.pdf')
+// A file already at the new name is never written over unasked: move fails with a 409
+// NAME_TAKEN (err.body.path names it) until you say what to do with it.
+await priv.move('b.pdf', 'archive/a.pdf', { onClash: 'replace' }) // write over it
+await priv.move('b.pdf', 'archive/a.pdf', { onClash: 'keep_both' }) // archive/a-2.pdf
 
 // Large files: presign, then PUT the bytes to the returned URL yourself.
 const { url: putUrl } = await priv.presignUpload('big.zip', 'application/zip')

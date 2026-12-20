@@ -217,6 +217,26 @@ describe('mock gateway — storage', () => {
         assert.equal(served, 'hello-mock')
     })
 
+    it('refuses a move onto a file already there until told to replace it or keep both', async () => {
+        const files = client.storage.private
+        await files.upload('m/a.txt', 'a', 'text/plain')
+        await files.upload('m/b.txt', 'b', 'text/plain')
+        await assert.rejects(
+            () => files.move('m/a.txt', 'm/b.txt'),
+            (err) =>
+                isDontCodeError(err) &&
+                err.status === 409 &&
+                err.code === 'NAME_TAKEN' &&
+                err.body.path === 'm/b.txt'
+        )
+        const kept = await files.move('m/a.txt', 'm/b.txt', { onClash: 'keep_both' })
+        assert.equal(kept.object.key, 'm/b-2.txt')
+        assert.equal(Buffer.from((await files.download('m/b.txt')).body, 'base64').toString(), 'b')
+        const replaced = await files.move('m/b-2.txt', 'm/b.txt', { onClash: 'replace' })
+        assert.equal(replaced.object.key, 'm/b.txt')
+        assert.equal(Buffer.from((await files.download('m/b.txt')).body, 'base64').toString(), 'a')
+    })
+
     it('downloads a private object inline as base64', async () => {
         await client.storage.private.upload('p/secret.txt', 'sekret', 'text/plain')
         const dl = await client.storage.private.download('p/secret.txt')

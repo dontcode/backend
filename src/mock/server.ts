@@ -857,10 +857,37 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
 
             case 'move': {
                 const from = normalizePath(body.from)
-                const to = normalizePath(body.to)
+                let to = normalizePath(body.to)
                 if (!from || !to) return bad('from and to are required')
+                const onClash = body.onClash
+                if (onClash !== undefined && onClash !== 'replace' && onClash !== 'keep_both') {
+                    return bad('onClash must be "replace" or "keep_both"')
+                }
                 const fromFile = objFile(bucket, from)
                 if (!existsSync(fromFile)) return sendJson(res, 404, { error: 'File not found' })
+                if (from === to) return sendJson(res, 200, { object: objectShape(bucket, to) })
+                // As the gateway: a file already at `to` is written over only when asked.
+                const taken = (path: string) => existsSync(objFile(bucket, path))
+                if (taken(to)) {
+                    if (!onClash) {
+                        return sendJson(res, 409, {
+                            error: `A file is already at ${to}. Send onClash "replace" to write over it, or "keep_both" to move it beside it under a free name.`,
+                            code: 'NAME_TAKEN',
+                            path: to,
+                        })
+                    }
+                    if (onClash === 'keep_both') {
+                        const slash = to.lastIndexOf('/') + 1
+                        const folder = to.slice(0, slash)
+                        const name = to.slice(slash)
+                        const dot = name.lastIndexOf('.')
+                        const stem = dot > 0 ? name.slice(0, dot) : name
+                        const ext = dot > 0 ? name.slice(dot) : ''
+                        let n = 2
+                        while (taken(`${folder}${stem}-${n}${ext}`)) n++
+                        to = `${folder}${stem}-${n}${ext}`
+                    }
+                }
                 const buf = readFileSync(fromFile)
                 const meta = manifest.get(objKey(bucket, from))
                 writeObject(bucket, to, buf, meta?.contentType ?? 'application/octet-stream')

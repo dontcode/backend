@@ -273,6 +273,21 @@ describe('storage', () => {
         assert.deepEqual(bodyOf(last()), { operation: 'list', bucket: 'private', prefix: 'docs' })
     })
 
+    it('move sends onClash only when it is given', async () => {
+        mockResponse({ body: { object: { key: 'b.pdf' } } })
+        const client = dontcode({ apiKey: 'dc_test' })
+        await client.storage.private.move('a.pdf', 'b.pdf')
+        assert.deepEqual(bodyOf(last()), {
+            operation: 'move',
+            bucket: 'private',
+            from: 'a.pdf',
+            to: 'b.pdf',
+        })
+        mockResponse({ body: { object: { key: 'b-2.pdf' } } })
+        await client.storage.private.move('a.pdf', 'b.pdf', { onClash: 'keep_both' })
+        assert.equal(bodyOf(last()).onClash, 'keep_both')
+    })
+
     it('upload PUTs multipart/form-data without a JSON content-type', async () => {
         mockResponse({ body: { object: { key: 'docs/a.txt' } } })
         const client = dontcode({ apiKey: 'dc_test' })

@@ -307,6 +307,18 @@ export interface StorageObject {
     isFolder: boolean
 }
 
+/**
+ * What `move` does when a file is already at `to`: `replace` writes over it, `keep_both` moves
+ * beside it under the first free name ("photo-2.png", "photo-3.png", ...). Without it, `move`
+ * refuses: a `DontCodeError` with status 409, code `NAME_TAKEN` and the taken path in
+ * `body.path`, and nothing moves.
+ */
+export type OnClash = 'replace' | 'keep_both'
+
+export interface MoveOptions {
+    onClash?: OnClash
+}
+
 export interface ListResult {
     objects: StorageObject[]
     folders: string[]
