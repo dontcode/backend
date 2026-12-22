@@ -4,10 +4,8 @@ import { afterEach, describe, it } from 'node:test'
 import { renderBotCheck } from '../dist/browser/index.js'
 
 /**
- * `renderBotCheck` draws whatever vendor `captchaConfig()` names, through the
- * render surface Turnstile, hCaptcha and reCAPTCHA share. A fake window and
- * document stand in for the browser: the vendor's script "loads" by
- * installing its global, as the real one does.
+ * A fake window and document stand in for the browser; the vendor script "loads" by installing its
+ * global.
  */
 
 function fakeVendor() {

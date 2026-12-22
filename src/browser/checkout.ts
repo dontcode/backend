@@ -1,13 +1,8 @@
 import type { PaymentLanguage, PaymentMethod, RequestPaymentResult } from '../types'
 
 /**
- * The browser's half of a checkout: open the payment window for the intent
- * your server got from `client.payments.requestPayment`, then send the
- * paymentId back to your server to `verify`. It loads PortOne's browser SDK
- * from PortOne's own address the first time it is needed (what
- * @portone/browser-sdk does), so your app installs nothing more. The request
- * is the one @dontcode/payments' checkout makes (src/client/use-payment.ts and
- * paypal-button.tsx): change them together.
+ * Opens the payment window for a server-made intent; then `verify` the paymentId on your server.
+ * Twin of @dontcode/payments use-payment.ts and paypal-button.tsx.
  */
 
 const PORTONE_SDK_URL = 'https://cdn.portone.io/v2/browser-sdk.js'
@@ -83,9 +78,8 @@ export interface CheckoutOrder {
     /** The window's language: 'ko' (default), 'en', 'zh' or 'ja'. */
     locale?: PaymentLanguage
     /**
-     * Where a phone comes back after paying: the payment company's page
-     * replaces yours there, so this promise never answers. PortOne adds
-     * `?paymentId=…&code=…`; verify it on that page's server. Default: this page.
+     * Where a phone returns after paying (the promise never resolves); verify `?paymentId=` there.
+     * Default: this page.
      */
     redirectUrl?: string
 }
@@ -118,9 +112,8 @@ function customerOf(order: { customerName?: string; customerEmail?: string }) {
 }
 
 /**
- * Open the payment window for an intent and wait for the buyer. Answers the
- * paymentId to `verify` on your server; throws PaymentWindowError when the
- * buyer closes it or the provider refuses.
+ * Opens the payment window and returns the paymentId to `verify` on your server; throws
+ * PaymentWindowError if closed or refused.
  */
 export async function pay(
     intent: RequestPaymentResult,
@@ -162,10 +155,8 @@ export interface PayPalCallbacks {
 }
 
 /**
- * Draw PayPal's own button into `container` for an intent your server asked
- * with method 'paypal'. `update` hands PayPal a changed order without
- * redrawing; PayPal can hold a payment for review, so `verify` may answer
- * 'pending'.
+ * Draws PayPal's button for a 'paypal' intent; `update` changes the order without redrawing.
+ * `verify` may answer 'pending'.
  */
 export async function renderPayPal(
     container: HTMLElement,

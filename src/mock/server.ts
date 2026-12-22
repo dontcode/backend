@@ -1,25 +1,6 @@
 /**
- * A local, zero-dependency-to-run mock of the DontCode v1 gateway.
- *
- * The SDK is a thin, typed proxy over a fixed HTTP wire protocol, so the
- * cleanest way to develop against it offline is to stand up a server that
- * speaks that same protocol. Point the SDK at it with a single env var and
- * everything else — auth, database, storage — works unchanged:
- *
- *     DONTCODE_API_URL=http://localhost:4000
- *     DONTCODE_API_KEY=dc_local_dev   # any dc_… value is accepted by default
- *
- * Fidelity comes from reusing production's exact pieces where it matters:
- *   - DB runs the real structured-query executor against in-process Postgres
- *     (PGlite), so the generated SQL, the `{ data }` envelopes, and the 409
- *     conflict signal all match the gateway.
- *   - `db.migrate` executes your real DDL against that same Postgres.
- *   - Auth issues real JWT-shaped tokens whose claims `decodeAccessToken`
- *     (and therefore `getSession`) reads exactly as it would in production.
- *   - Storage reads and writes real files and serves them over this server.
- *
- * It is a DEV tool: passwords are stored in plaintext, tokens are unsigned,
- * and there is no rate limiting. Never expose it to a network you don't trust.
+ * Local mock of the v1 gateway; point the SDK at it with `DONTCODE_API_URL`. Dev only: plaintext
+ * passwords, unsigned tokens, no rate limits; never expose it to untrusted networks.
  */
 import { answerAi, MOCK_SPEECH_NOTICE } from './ai'
 import { createMockCache } from './cache'
@@ -39,17 +20,13 @@ export interface MockServerOptions {
     /** Host/interface to bind. Default '127.0.0.1' (loopback only). */
     host?: string
     /**
-     * Directory for persisted state (Postgres data, uploaded files, auth users).
-     * Relative paths resolve from the cwd. Pass `null` for an ephemeral, in-memory
-     * instance that starts empty every time (good for tests). Default
+     * Directory for persisted state, relative to the cwd; `null` for in-memory. Default
      * `.dontcode-mock`.
      */
     dataDir?: string | null
     /**
-     * If set, only this exact API key is accepted (sent as `Authorization:
-     * Bearer <key>`). If omitted, any `dc_…` bearer is accepted — the friendliest
-     * default for local dev. A request with no bearer always gets a 401, matching
-     * the real gateway's "Missing API key".
+     * If set, only this API key is accepted; otherwise any `dc_…` bearer. A request with no bearer
+     * gets a 401.
      */
     apiKey?: string
     /** Postgres schema the structured queries run against. Default 'public'. */
@@ -57,17 +34,13 @@ export interface MockServerOptions {
     /** Suppress the startup banner and request logging. Default false. */
     quiet?: boolean
     /**
-     * The roles a visitor may pick at sign-up, as if their Accept sign-ups
-     * switch were on in Users > User roles. Default none, as a new project
-     * starts: a `role` sent to `signup` for any other role is ignored, as the
-     * live gateway gives that person the default role.
+     * Roles a visitor may pick at sign-up, as with Accept sign-ups on. Default none; any other
+     * requested role gets the default role.
      */
     signupRoles?: readonly string[]
     /**
-     * The roles the project's plan holds: without the Advanced auth feature
-     * only the default role takes people, so a role here is never given at
-     * sign-up, even with its switch on, as on the live gateway (they get the
-     * default role). Default none.
+     * Roles the plan holds without Advanced auth: never given at sign-up, even with the switch on.
+     * Default none.
      */
     heldRoles?: readonly string[]
 }
@@ -93,11 +66,7 @@ const ACCESS_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7 // 7 days, matches the default
 
 // ── small helpers ────────────────────────────────────────────────────────────
 
-/**
- * A few fixed examples of the live platform's sign-up address check, so the
- * error paths can be exercised offline. The real check (DNS, a maintained
- * disposable list, typo detection) runs only behind the live gateway.
- */
+/** A few fixed examples of the live sign-up address check, so error paths work offline. */
 const MOCK_DISPOSABLE = new Set([
     'mailinator.com',
     'guerrillamail.com',
@@ -201,8 +170,7 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
 // ── the server ────────────────────────────────────────────────────────────────
 
 /**
- * Build and start a mock gateway. Resolves once it is listening; the resolved
- * handle's `url` is what goes in `DONTCODE_API_URL`.
+ * Build and start a mock gateway; resolves once listening, and `url` goes in `DONTCODE_API_URL`.
  */
 export async function startMockServer(options: MockServerOptions = {}): Promise<MockServer> {
     const port = options.port ?? 4000
@@ -272,9 +240,6 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
     // "pick any free port"). Handlers read it at request time, so it is set by then.
     let baseUrl = `http://localhost:${port}`
 
-    // Realtime pub/sub: the HTTP control plane below plus a WebSocket server that
-    // shares this port (see the `upgrade` handler after `listen`). Tokens embed a
-    // ws:// URL derived from `baseUrl`, read lazily so it reflects the real port.
     const realtime = createMockRealtime({
         wsUrl: () => baseUrl.replace(/^http/, 'ws'),
         quiet,
@@ -284,20 +249,12 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
     // starts empty, matching the cache's expiring semantics.
     const cache = createMockCache()
 
-    // Notifications (`client.notifications`). Accepts sends and logs them; no
-    // mail actually leaves the process in local dev. Recipients named as app
-    // users and a broadcast's role are checked against the mock's own users.
     const notifications = createMockNotifications({
         quiet,
         isUser: (id) => [...users.values()].some((u) => u.id === id),
         countRole: (role) => [...users.values()].filter((u) => u.role === role).length,
     })
 
-    // Payments (`client.payments`). The plan/feature catalog and subscriptions
-    // are durable domain state, so they persist to disk like auth/storage
-    // (unless ephemeral). There is no real provider: `verify` trusts the
-    // paymentId and records a paid receipt; entitlement resolves from the
-    // catalog you seed with definePlans/defineFeatures/setPlanFeatures.
     const paymentsFile = join(dataDir, 'payments.json')
     const payments = createMockPayments({
         load: () => {
@@ -748,11 +705,7 @@ export async function startMockServer(options: MockServerOptions = {}): Promise<
         }
     }
 
-    /**
-     * What an app reads from auth. Offline there is no bot check vendor, no
-     * owner's promotional switch and no provider app, so each answers "off",
-     * the way the live service answers a project that has none of them.
-     */
+    /** Offline there is no bot check, promotional switch or provider app, so each answers "off". */
     function handleAuthRead(res: ServerResponse, endpoint: string): void {
         switch (endpoint) {
             case 'captcha/config':

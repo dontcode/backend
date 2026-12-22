@@ -4,13 +4,6 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { after, before, describe, it } from 'node:test'
 
-/**
- * The mock gateway is only useful if the real SDK can drive it unchanged. These
- * tests run the actual `dontcode()` client against an ephemeral mock and assert
- * the full surface — db (incl. the 409 conflict signal), auth (token round-trip
- * through `getSession`), and storage (upload → public URL → download).
- */
-
 let mock
 let client
 

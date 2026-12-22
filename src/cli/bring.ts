@@ -1,15 +1,6 @@
 /**
- * `dontcode bring [folder]`: an app made elsewhere, brought to DontCode from its folder and
- * rebuilt there as a new app (the editor's docs/plans/doors-from-the-feature-review.md, C1 and
- * decision 8). It does what a coding agent does through DontCode's AI apps server: signs in
- * through the browser the first time (sign-in.ts), zips the folder as upload_code asks (pack.ts),
- * sends it to the private address upload_code gives, then start_app with it as code_upload.
- *
- * Elijah's picks, 2026-12-12: what the app is comes from the folder itself (about.ts), with
- * `--about` to say it instead; code with pages or styles of its own keeps its look and create_app
- * makes the app at once, its link printed and the command done, DontCode telling them when its
- * first build is live; code with none gets designs written, and the command opens the draft in
- * the browser, where they pick one and press Create.
+ * `dontcode bring [folder]`: signs in, zips and uploads the folder, then start_app. Code with its
+ * own styles is created at once; otherwise designs open in the browser to pick.
  */
 import { aboutFolder } from './about'
 import { SignInEnded, callTool, type ToolAnswer } from './ai-server'

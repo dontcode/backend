@@ -12,13 +12,6 @@ import {
 } from '../dist/index.js'
 import { startMockServer } from '../dist/mock/index.js'
 
-/**
- * What an Insight app's sign-in forms have, for a Backend app: the bot check
- * (announced only when the app says its forms draw it), the promotional
- * consent line, and social sign-in with the owner's provider apps. `fetch` is
- * mocked so nothing leaves the process, except the mock gateway block.
- */
-
 let calls = []
 let responses = []
 const realFetch = globalThis.fetch

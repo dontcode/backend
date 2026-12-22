@@ -4,22 +4,8 @@ import type { CurrentUser } from './types'
 import type { ForVisitor } from './visitor'
 
 /**
- * Session helpers, framework-agnostic by design. They never touch a request or
- * response object; they take a token (or a cookie header) and return plain
- * data, so they slot into any framework's guard (Next middleware, SvelteKit
- * hooks, Express, a worker) without an adapter.
- *
- * The point of the module: an auth guard must not make a network round-trip on
- * every navigation, or a slow gateway stalls the page and a swallowed timeout
- * reads as "signed out". So there are two modes:
- *
- *   - optimistic — decode the token locally (no signature check, no network)
- *     and trust its claims for routing. Instant. Used for the common gate.
- *   - verified   — call the gateway's `me` once, cache the result for a short
- *     TTL, and hard-timeout the request. Used for sensitive actions.
- *
- * The trade-offs (no signature verification, revocation lag) are documented on
- * `getSession` and in the public BYOC docs; read them before choosing a mode.
+ * Framework-agnostic session helpers. Optimistic mode decodes the token locally with no signature
+ * check; verified mode asks the gateway, cached briefly, for sensitive actions.
  */
 
 /** A JWT payload decoded WITHOUT verifying its signature. Trust accordingly. */
@@ -43,16 +29,18 @@ export type SessionStatus =
     | 'expired'
     /** No token, or an unparseable one. */
     | 'anonymous'
-    /** Verified mode could not reach the gateway (timeout/network/5xx). The
-     *  optimistically-decoded `user` is still returned so the caller can choose
-     *  to fail open during an outage instead of logging everyone out. */
+    /**
+     * The gateway was unreachable; `user` is the unverified decode, so the caller chooses whether
+     * to fail open.
+     */
     | 'unavailable'
 
 export interface SessionResult {
     status: SessionStatus
-    /** The signed-in user, or `null` when anonymous/expired. In `verified` mode
-     *  this came from the gateway; in `optimistic` (or `unavailable`) it was
-     *  decoded from the token's own claims. */
+    /**
+     * The signed-in user or `null`; verified by the gateway only in `verified` mode, otherwise
+     * decoded from the token.
+     */
     user: CurrentUser | null
     /** True only when `user` was confirmed by a gateway `me` call this request
      *  (or from a fresh cache entry of one). False for optimistic decodes. */
@@ -79,9 +67,10 @@ export interface SessionCache {
 export interface SessionOptions {
     /** Cache for verified sessions. Defaults to a per-process `InMemorySessionCache`. */
     cache?: SessionCache
-    /** How long a verified session stays cached. Default 60_000 (60s). Keep it
-     *  short: a cached session can outlive a server-side revocation by up to
-     *  this long. */
+    /**
+     * Verified session cache time, default 60s; a cached session can outlive revocation by this
+     * long.
+     */
     ttlMs?: number
     /** Timeout for the `me` call made by `verified` mode (ms). Default 5_000. */
     verifyTimeoutMs?: number
@@ -127,12 +116,8 @@ function base64UrlDecode(segment: string): string {
 }
 
 /**
- * Decode a JWT access token's payload WITHOUT verifying its signature, or
- * return `null` if it is not a parseable JWT. This is deliberately cheap and
- * offline; it is not proof the token is genuine. DontCode tokens are signed
- * with a secret the gateway never shares, so the only authority on a token is
- * the gateway's `me` endpoint — use `getSession({ mode: 'verified' })` when you
- * need that authority.
+ * Decode a JWT payload WITHOUT verifying its signature, or `null`. Not proof the token is genuine:
+ * use `getSession({ mode: 'verified' })` for that.
  */
 export function decodeAccessToken(token: string): DecodedSession | null {
     if (!token || typeof token !== 'string') return null
@@ -147,9 +132,10 @@ export function decodeAccessToken(token: string): DecodedSession | null {
     }
 }
 
-/** True when a token (or already-decoded payload) is past its `exp`. A token
- *  with no `exp` is treated as not expired (the caller cannot prove otherwise
- *  offline). `skewSeconds` widens the window to absorb clock drift. */
+/**
+ * True when past `exp`; a token without `exp` counts as not expired. `skewSeconds` absorbs clock
+ * drift.
+ */
 export function isSessionExpired(
     input: string | DecodedSession | null,
     opts: { skewSeconds?: number } = {}
@@ -169,11 +155,6 @@ function userFromClaims(decoded: DecodedSession): CurrentUser {
     }
 }
 
-/**
- * Resolves access tokens into sessions for `AuthApi`. Holds the verified-session
- * cache and timeout policy. Not exported directly; reach it via
- * `client.auth.getSession` / `client.auth.sessionFromCookies`.
- */
 export class SessionVerifier {
     private readonly cache: SessionCache
     private readonly ttlMs: number
@@ -231,9 +212,8 @@ export class SessionVerifier {
             if (isDontCodeError(err) && err.status === 401) {
                 return { status: 'anonymous', user: null, verified: true }
             }
-            // Timeout / network / 5xx: the backend is unreachable, not a verdict
-            // on the user. Hand back the optimistic session marked unavailable so
-            // the caller decides whether to fail open. Not cached.
+            // Unreachable backend is not a verdict on the user; return the optimistic session,
+            // uncached.
             return { ...optimistic, status: 'unavailable' }
         }
     }

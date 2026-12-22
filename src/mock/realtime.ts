@@ -1,33 +1,6 @@
 /**
- * Realtime pub/sub for the mock gateway.
- *
- * Production terminates WebSockets at a dedicated realtime service; the SDK's
- * `RealtimeApi` only ever talks to its HTTP control plane (mint token, publish,
- * presence) and hands the browser a `{ token, url }` to connect with. To make
- * `client.realtime` work end to end offline, the mock has to be BOTH halves:
- * the control plane AND the socket the browser connects to. So this module
- *
- *   - mints channel-scoped tokens by the live service's rules (workflows
- *     workers/realtime/src/grant.ts): 1-50 channels of 1-256 characters,
- *     `publish` a subset of them (every channel when left out), an identity
- *     of at most 256 characters, a ttl floored and held to 1-3600 s. The
- *     token is an unsigned JWT (there is no secret to keep) whose claims carry
- *     the grant with `iat` and `exp`, as the live one does;
- *   - upgrades WebSocket connections on the mock's own HTTP port, answers
- *     `{ type:'ready', channels, publish, from, expiresAt }`, and closes the
- *     socket with 4001 when its token ends;
- *   - fans a publish out to every socket on the channel, the sender included:
- *     from the HTTP endpoint with no `from`, from a socket's `publish` frame
- *     only to a channel its token grants publish on, stamped `from` (its
- *     identity, else `anon:<connection id>`). Anything else is answered
- *     `{ type:'error', error:'publish_not_granted', channel }` or
- *     `{ type:'error', error:'invalid_frame' }` and reaches nobody.
- *
- * The WebSocket framing (RFC 6455) is hand-rolled to keep the mock free of a
- * runtime dependency, mirroring how PGlite is the only (optional) one. It
- * handles what a browser actually sends: masked text frames (with 16/64-bit
- * extended lengths), fragmentation, ping/pong, and close. It is a DEV tool:
- * no per-message-deflate, no backpressure handling, no publish rate limit.
+ * Mock realtime, both control plane and WebSocket, following the live token rules (twin: workflows
+ * workers/realtime/src/grant.ts). Tokens are unsigned; dev only.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
@@ -205,9 +178,8 @@ function decodeToken(token: string, nowMs: number): TokenGrant | null {
 }
 
 /**
- * Build the realtime engine. `wsUrl()` returns the base WebSocket URL to embed
- * in minted tokens — read lazily because the mock may bind port 0 and only
- * learn its real port after it starts listening.
+ * `wsUrl()` is read lazily because the mock may bind port 0 and learns its port only after
+ * listening.
  */
 export function createMockRealtime(opts: { wsUrl: () => string; quiet?: boolean }): MockRealtime {
     const connections = new Set<Connection>()
@@ -454,10 +426,7 @@ interface ParsedFrame {
     rest: Buffer
 }
 
-/**
- * Parse one frame from the front of `buffer`, or null if it isn't complete yet.
- * Browser→server frames are always masked; we unmask in place.
- */
+/** Returns null on an incomplete frame; unmasks in place. */
 function readFrame(buffer: Buffer): ParsedFrame | null {
     if (buffer.length < 2) return null
     const b0 = buffer[0]

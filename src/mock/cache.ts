@@ -1,26 +1,4 @@
-/**
- * Key-value cache for the mock gateway — the server half of `client.cache`.
- *
- * The mock keeps it in a plain in-process Map because the cache is explicitly
- * EPHEMERAL (the SDK docs say so). Unlike the mock's db/auth/storage, nothing
- * here is persisted to disk — a restart starts empty, which matches how an
- * expiring cache behaves anyway. What backs the real service is not part of
- * the contract.
- *
- * The wire protocol is `/api/v1/cache/...` (see src/cache.ts for the client):
- *   GET    /kv/:key                 → { value } | 404 (miss)
- *   PUT    /kv/:key?ttl=&nx=  (body) → { set }
- *   DELETE /kv/:key                 → { deleted }
- *   POST   /expire/:key  { ttl }    → { applied }
- *   POST   /hset/:key    { fields } → { written }
- *   GET    /hgetall/:key            → { value } | 404
- *   POST   /sadd/:key    { members }→ { added }
- *   GET    /smembers/:key           → { value } | 404
- *   POST   /srem/:key    { members }→ { removed }
- *
- * A miss (or an expired key) is a 404, which the SDK's `cache.get` /
- * `hgetAll` / `sMembers` map to `null` / `null` / `[]`.
- */
+/** In-memory cache for the mock gateway, never persisted; a missing or expired key is a 404. */
 
 interface Entry {
     /** Raw JSON for kv, a plain object for hashes, a Set<string> for sets. */

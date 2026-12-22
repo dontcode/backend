@@ -1,8 +1,4 @@
-/**
- * `dontcode/browser`: what runs in your visitor's browser, never your API key.
- * Each helper takes what your server got from the gateway (a widget config, a
- * payment intent, a realtime token) and does the browser's half.
- */
+/** `dontcode/browser`: helpers for the visitor's browser; never your API key. */
 export { renderBotCheck } from './bot-check'
 export type { BotCheck, BotCheckCallbacks } from './bot-check'
 export type { BotCheckWidget } from '../types'

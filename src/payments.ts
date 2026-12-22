@@ -40,18 +40,12 @@ const PAYMENTS_PATH = '/api/v1/payments'
 const enc = (value: string) => encodeURIComponent(value)
 
 /**
- * Payments: a typed proxy over `/api/v1/payments`. This is the server control
- * plane. You verify a charge the customer completed in the browser, drive the
- * subscription lifecycle, manage a plan/feature catalog, and check who is
- * entitled to what. Every call is scoped to your project by the API key, and
- * you pass the acting `userId` explicitly, so run these from your server, never
- * the browser.
+ * Server control plane for payments, subscriptions, catalog and entitlements. You pass `userId`
+ * yourself, so call only from your server.
  *
  * ```ts
- * // after the customer completes the provider popup
- * const receipt = await client.payments.verify({ paymentId, expectedAmount: 9900, currency: 'KRW' })
- *
- * // gate a paid feature
+ * const receipt = await client.payments.verify({ paymentId, expectedAmount: 9900, currency: 'KRW'
+ * })
  * if (await client.payments.hasFeature(userId, 'export_pdf')) { … }
  * ```
  */
@@ -61,23 +55,16 @@ export class PaymentsApi {
     // --- one-time payments --------------------------------------------------
 
     /**
-     * What the owner's store takes right now: show only these methods. A
-     * method the store has not connected is refused (`CHANNEL_NOT_CONNECTED`).
+     * Show only these methods: one the store has not connected is refused
+     * (`CHANNEL_NOT_CONNECTED`).
      */
     methods(): Promise<CheckoutMethods> {
         return this.transport.json<CheckoutMethods>(`${PAYMENTS_PATH}/methods`, {})
     }
 
     /**
-     * One-shot charge, step 1: create a payment intent and get the popup
-     * config (paymentId + storeId/channelKey). The browser opens the payment
-     * window with it (`pay` from `dontcode/browser`, or `renderPayPal` for
-     * PayPal); `verify` it afterwards. The gateway owns the provider
-     * relationship, so the app never configures PortOne itself.
-     *
-     * A currency other than KRW needs the buyer's `customerName` and
-     * `customerEmail`, which the card processors require: without both this
-     * is refused before anything is asked (`CUSTOMER_DETAILS_REQUIRED`).
+     * One-shot charge, step 1: open the returned config with `pay` (or `renderPayPal`), then
+     * `verify`. Non-KRW needs `customerName` and `customerEmail`.
      */
     requestPayment(params: RequestPaymentInput): Promise<RequestPaymentResult> {
         const currency = (params.currency ?? 'KRW').trim().toUpperCase()
@@ -96,8 +83,8 @@ export class PaymentsApi {
     }
 
     /**
-     * Verify and record a charge the customer just completed, and email the
-     * buyer their receipt. Grant nothing before it answers `status: 'paid'`.
+     * Verify and record a completed charge and email the receipt. Grant nothing before it answers
+     * `status: 'paid'`.
      */
     async verify(params: VerifyPaymentInput): Promise<PaymentReceipt> {
         const r = await this.transport.json<{ receipt: PaymentReceipt }>(
@@ -108,9 +95,8 @@ export class PaymentsApi {
     }
 
     /**
-     * One buyer's receipt by its number and token, the pair in the link of
-     * their receipt email. Null when there is no such receipt for that token.
-     * Pass the request you are answering so the read limit counts that buyer.
+     * A receipt by number and token from the email link, or null. Pass the request so the read
+     * limit counts that buyer.
      */
     async receipt(
         number: string,
@@ -130,13 +116,8 @@ export class PaymentsApi {
     }
 
     /**
-     * The buyer's receipt page. Every receipt email links to
-     * `/r/<number>?t=<token>` on your app's primary domain: mount this there
-     * (a Next route handler `src/app/r/[number]/route.ts`:
-     * `export const GET = (req: Request) => client.payments.handleReceiptRequest(req)`).
-     * It answers one printable HTML page in the receipt's language, a 404 page
-     * for a wrong number or token, or a page saying it cannot be shown right
-     * now. The number is the URL's last segment unless you pass it.
+     * Serve the buyer's receipt page at `/r/<number>`, e.g. in `src/app/r/[number]/route.ts`:
+     * `export const GET = (req: Request) => client.payments.handleReceiptRequest(req)`
      */
     async handleReceiptRequest(request: Request, number?: string): Promise<Response> {
         const nonce = receiptNonce()
@@ -178,12 +159,9 @@ export class PaymentsApi {
     }
 
     /**
-     * Refund a payment, fully (omit `amount`) or partially: a one-time payment
-     * or a subscription's charge (a refund never ends the subscription).
-     * Idempotent. Refunds close 7 days after payment, the day of payment not
-     * counted, in Korean days: past that it throws a `DontCodeError` with
-     * status 409 and code `REFUND_WINDOW_CLOSED`. While another refund of the
-     * same payment runs, 409 with `REFUND_IN_PROGRESS`.
+     * Refund fully (omit `amount`) or partially; idempotent and never ends a subscription. Closes
+     * after 7 Korean days (409 `REFUND_WINDOW_CLOSED`); concurrent refunds get 409
+     * `REFUND_IN_PROGRESS`.
      */
     async refund(params: RefundInput): Promise<RefundResult> {
         // The wire uses snake_case `already_refunded`; normalize to the SDK's shape.

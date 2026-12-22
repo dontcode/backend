@@ -1,8 +1,6 @@
 /**
- * The zip sent to the private address upload_code gave: a PUT of exactly its bytes with its
- * length and no other header (the address is signed for that one size), streamed from disk so a
- * large zip is never held whole. Node's own request, since fetch cannot send a file's length with
- * a stream.
+ * The address is signed for one size: PUT exactly the bytes with Content-Length and no other
+ * header. Uses Node's request, as fetch can't send length with a stream.
  */
 import { createReadStream } from 'node:fs'
 import { request as httpRequest } from 'node:http'

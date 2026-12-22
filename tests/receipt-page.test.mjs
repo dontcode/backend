@@ -3,12 +3,6 @@ import { startMockServer } from '../dist/mock/index.js'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
-/**
- * The buyer's receipt page a Backend app mounts at /r/<number>: read through
- * the gateway by number and token, drawn as the Insight page draws it, every
- * value escaped, under a nonce CSP.
- */
-
 let calls = []
 let answers = []
 const realFetch = globalThis.fetch

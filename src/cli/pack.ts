@@ -1,15 +1,6 @@
 /**
- * A folder zipped as a coding agent zips it for DontCode's upload_code (the editor's
- * lib/connector/mcp/server.ts): the code as it is in the folder, without its dependencies, build
- * caches or secrets files. In a git repository that is what git keeps (`git ls-files -co
- * --exclude-standard`, so .gitignore decides); in any other folder, a walk that leaves out the
- * folders dependencies live in. Either way nothing hidden goes (.env, .git, .next: DontCode never
- * reads a hidden path), no secrets file (a private key, a certificate, a cloud credentials file),
- * no link (it can point anywhere on the computer), and no file one app could never bring in.
- *
- * The zip is written to a temporary file a file at a time, never held whole: small files are
- * deflated, large and already-packed ones stored as they are. DontCode blanks any key still
- * written into the code before it keeps it, and its own caps decide what comes in.
+ * Zips code for upload_code: git-tracked files (or a walk), never hidden files, secrets files or
+ * links. Streamed to a temp file.
  */
 import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -71,10 +62,7 @@ function gitFiles(dir: string): string[] | null {
     return run.stdout.split('\0').filter(Boolean)
 }
 
-/**
- * Every file under a folder, its hidden and dependency folders left out. Hidden files are listed,
- * so a .env is named as never sent rather than passed over unseen.
- */
+/** Hidden files are listed, so a .env is named as never sent rather than passed over unseen. */
 async function walk(dir: string, prefix = ''): Promise<string[]> {
     const out: string[] = []
     const entries = await readdir(join(dir, prefix), { withFileTypes: true })

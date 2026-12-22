@@ -16,9 +16,8 @@ interface DbEnvelope<T> {
 }
 
 /**
- * A handle to one table. Structured queries only; there is no raw-SQL escape
- * hatch (schema changes go through `db.migrate`). `update` and `delete`
- * require a `where` clause server-side, so the types make it mandatory.
+ * A handle to one table: structured queries only, no raw SQL; `update` and `delete` require a
+ * `where` clause.
  */
 export class TableQuery {
     constructor(
@@ -78,9 +77,8 @@ export class TableQuery {
 }
 
 /**
- * `db.users.find()` and `db('users').find()` both work; the bracket/callable
- * form is there for table names that aren't valid identifiers. `db.migrate()`
- * applies schema DDL (the one place migrations enter from outside).
+ * `db.users.find()` and `db('users').find()` both work; the callable form is for table names that
+ * aren't valid identifiers.
  */
 export type DbClient = {
     readonly [tableName: string]: TableQuery

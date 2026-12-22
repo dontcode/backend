@@ -1,17 +1,6 @@
 /**
- * Notifications for the mock gateway: the server half of `client.notifications`.
- *
- * Production forwards each call to the hosted notification service, which
- * resolves every recipient and delivers the mail. The mock has nowhere to
- * deliver in local dev, so it checks the request the way the service does,
- * logs a one-line summary (unless quiet), and answers the service's shapes. No
- * SMTP, no network: sending an email in a test never leaves the process.
- *
- *   POST /email            { to, subject, markdownText, ... } → { success, messageId, messageIds }
- *   POST /email/broadcast  { to: { role }, kind, versions }  → { success, broadcastId, total }
- *   GET  /owner                                              → { email }
- *
- * Any other path is a 404, the same as production.
+ * Mock of `client.notifications`: checks requests like the live service and logs them; no mail
+ * leaves the process.
  */
 
 export interface MockNotifications {

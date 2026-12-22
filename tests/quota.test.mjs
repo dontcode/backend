@@ -2,13 +2,6 @@ import { dontcode, isDontCodeError } from '../dist/index.js'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
-/**
- * A plan's quota used up for its period (the month's database reads or
- * writes, the day's or month's emails) arrives as a 429, the same status as a
- * rate limit, but no wait clears it. These tests pin that the SDK tells the
- * two apart, so a BYOC app never retries a quota on a timer.
- */
-
 let nextResponse = null
 const realFetch = globalThis.fetch
 

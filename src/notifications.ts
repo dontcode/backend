@@ -5,18 +5,14 @@ import type { BroadcastInput, BroadcastResult, SendEmailInput, SendEmailResult }
 const NOTIFICATIONS_PATH = '/api/v1/notifications'
 
 /**
- * Email, as an Insight app sends it: from DontCode in your app's design, each
- * recipient in their own language, logged on the project's Emails page.
- * Content is GitHub-flavored Markdown (`markdownText`); there is no template
- * system and no `html`/`text` field.
+ * Email sent from DontCode in your app's design, each recipient in their language. Content is
+ * GitHub-flavored Markdown (`markdownText`); no templates or `html`/`text`.
  */
 export class NotificationEmailApi {
     constructor(private readonly transport: Transport) {}
 
     /**
-     * Send to the people `to` names (`'owner'`, `'contact:<saved name>'`,
-     * `{ user: id }` or an address from your data). A recipient DontCode
-     * cannot resolve refuses the whole send, with the reason.
+     * Send to who `to` names; an unresolvable recipient refuses the whole send, with the reason.
      */
     send(input: SendEmailInput): Promise<SendEmailResult> {
         return this.transport.json<SendEmailResult>(`${NOTIFICATIONS_PATH}/email`, {
@@ -30,9 +26,8 @@ export class NotificationEmailApi {
     }
 
     /**
-     * One email to everyone with a role, each in their own language. A first
-     * batch goes at once and the rest is paced within the plan; call it from
-     * code that checks the caller may (an admin), never straight from a page.
+     * One email to everyone with a role, paced within the plan. Call only from code that checks the
+     * caller may (an admin), never straight from a page.
      */
     broadcast(input: BroadcastInput): Promise<BroadcastResult> {
         return this.transport.json<BroadcastResult>(`${NOTIFICATIONS_PATH}/email/broadcast`, {
@@ -45,9 +40,8 @@ export class NotificationEmailApi {
     }
 
     /**
-     * The owner's address, to show on a page ("or write directly"). Mail to
-     * the owner never needs it: send to `'owner'`. Null for a project with no
-     * owner, and when the read fails, so a page still renders.
+     * The owner's address for showing on a page; to mail them, send to `'owner'`. Null if there is
+     * no owner or the read fails.
      */
     async ownerAddress(): Promise<string | null> {
         try {
@@ -68,7 +62,7 @@ export class NotificationEmailApi {
 }
 
 /**
- * Notifications: a typed proxy over `/api/v1/notifications`, today email.
+ * Email through DontCode.
  *
  * ```ts
  * await client.notifications.email.send({

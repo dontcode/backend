@@ -13,34 +13,29 @@ import { createStorage, type StorageClient } from './storage'
 const DEFAULT_BASE_URL = 'https://backend.dontcode.co'
 
 export interface DontCodeClientOptions {
-    /** Project API key (`dc_…`). Defaults to `process.env.DONTCODE_API_KEY`.
-     *  If neither is set, requests fail naturally with the gateway's
-     *  "Missing API key" 401. */
+    /** Project API key (`dc_…`). Defaults to `process.env.DONTCODE_API_KEY`. */
     apiKey?: string
     /** Gateway origin. Defaults to `process.env.DONTCODE_API_URL`, then to
      *  `https://backend.dontcode.co`. */
     baseUrl?: string
-    /** The app's own public URL, so the project console can mark the
-     *  deployment live and show a thumbnail of the site. Defaults to
-     *  `process.env.DONTCODE_APP_URL`, then to the URL your host reports
-     *  (Vercel, Netlify, Render, Railway, Fly.io, and Koyeb are detected
-     *  automatically; on other hosts set `DONTCODE_APP_URL`). Pass `''` to
-     *  opt out. */
+    /**
+     * The app's public URL, so the console can show it live. Defaults to `DONTCODE_APP_URL`, then
+     * the host's variable. `''` opts out.
+     */
     appUrl?: string
-    /** Per-request network timeout in ms. Defaults to 10_000; `0` disables it.
-     *  Without one, a slow gateway can hang a request for the full socket
-     *  timeout, the worst case for an auth guard. */
+    /** Per-request timeout in ms. Default 10_000; `0` disables it. */
     timeoutMs?: number
     /** Caching + timeout policy for `auth.getSession` / `auth.sessionFromCookies`. */
     session?: SessionOptions
-    /** Your sign-in, sign-up and password reset forms show the bot check
-     *  (`true`), and your MFA form too (`{ mfa: true }`). Off by default: the
-     *  platform asks for a check only from an app that says it can show one. */
+    /**
+     * Your forms show the bot check (`true`), MFA too (`{ mfa: true }`). Off by default; only
+     * enable once forms draw it.
+     */
     botCheck?: BotCheckOption
-    /** Notified after every counted response with what is left of that
-     *  namespace's budget. Fires on successes too, which is what makes it
-     *  useful: a batch job can ease off at 80% spent instead of learning the
-     *  ceiling by being refused at it. Throwing here cannot fail a request. */
+    /**
+     * Called after every counted response, successes too, with the remaining budget. Throwing here
+     * cannot fail a request.
+     */
     onRateLimit?: (status: RateLimitStatus) => void
 }
 
@@ -66,11 +61,7 @@ function fromEnv(name: string): string | undefined {
     return process.env[name]
 }
 
-/**
- * The app's own public URL: an explicit `DONTCODE_APP_URL` wins, then the
- * env vars the major hosts populate on their own. Anything unparseable is
- * dropped so a bad value can never break a request.
- */
+/** `DONTCODE_APP_URL` wins, then host env vars; unparseable values are dropped. */
 function detectAppUrl(explicit?: string): string | undefined {
     const candidate =
         explicit ??
@@ -78,9 +69,8 @@ function detectAppUrl(explicit?: string): string | undefined {
         // Vercel: the production domain, as a bare hostname.
         (fromEnv('VERCEL_PROJECT_PRODUCTION_URL') &&
             `https://${fromEnv('VERCEL_PROJECT_PRODUCTION_URL')}`) ??
-        // Netlify: `URL` is the site's main address, but it's only trustworthy
-        // when a Netlify marker proves the platform. `NETLIFY` exists at build
-        // time only; functions at runtime get just URL, SITE_NAME, and SITE_ID.
+        // Netlify's `URL` is trusted only with a Netlify marker; runtime functions get URL,
+        // SITE_NAME and SITE_ID but not NETLIFY.
         (fromEnv('NETLIFY') || fromEnv('SITE_NAME') || fromEnv('SITE_ID')
             ? fromEnv('URL')
             : undefined) ??
@@ -92,9 +82,7 @@ function detectAppUrl(explicit?: string): string | undefined {
         (fromEnv('FLY_APP_NAME') && `https://${fromEnv('FLY_APP_NAME')}.fly.dev`) ??
         // Koyeb: the service's default public domain, as a bare hostname.
         (fromEnv('KOYEB_PUBLIC_DOMAIN') && `https://${fromEnv('KOYEB_PUBLIC_DOMAIN')}`) ??
-        // Cloudflare Pages exposes its URL at build time only; kept for the
-        // setups that inline it. At runtime there is no URL var on Cloudflare,
-        // so those apps set DONTCODE_APP_URL instead.
+        // Cloudflare Pages sets this at build time only; at runtime set DONTCODE_APP_URL.
         fromEnv('CF_PAGES_URL')
 
     if (!candidate) return undefined
@@ -107,16 +95,11 @@ function detectAppUrl(explicit?: string): string | undefined {
 }
 
 /**
- * Create a DontCode backend client. A thin, typed proxy over the v1 HTTP
- * gateway: auth, database, storage, cache, realtime, notifications, and payments.
- * The API key scopes every request to a single project; there is nothing else to
- * configure.
+ * Creates a DontCode backend client; the API key scopes every request to one project.
  *
- * ```ts
  * import { dontcode } from 'dontcode'
  * const client = dontcode() // reads DONTCODE_API_KEY
  * await client.auth.signup({ email, password, role: 'editor' })
- * ```
  */
 export function dontcode(options: DontCodeClientOptions = {}): DontCodeClient {
     const apiKey = options.apiKey ?? fromEnv('DONTCODE_API_KEY')

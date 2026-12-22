@@ -34,13 +34,8 @@ import type { ForVisitor } from './visitor'
 const AUTH_BASE = '/api/v1/auth'
 
 /**
- * Which of your forms show the bot check. The platform asks for a check only
- * from an app that says it can show one, so leave it off until your forms
- * draw the widget (`renderBotCheck` from `dontcode/browser`) and send its
- * token: an app that announces it and never draws one locks people out.
- *
- *   true            sign-in, sign-up and password reset show it
- *   { mfa: true }   ...and the MFA challenge form too
+ * Which of your forms show the bot check: `true` for sign-in, sign-up and reset; `{ mfa: true }`
+ * adds MFA. Leave off until your forms draw it, or people get locked out.
  */
 export type BotCheckOption = boolean | { mfa?: boolean }
 
@@ -54,9 +49,10 @@ function capabilityHeaders(botCheck: BotCheckOption | undefined, mfaForm: boolea
     return { [CAPABILITY_HEADER]: mfa ? 'captcha,mfa-captcha' : 'captcha' }
 }
 
-/** Shape of `GET /api/v1/info`: validates the credential and reports what it
- *  can do. A project API key is the one credential, with full access, so it
- *  names no role or person. */
+/**
+ * `GET /api/v1/info`: validates the credential. A project API key has full access, so it names no
+ * role or person.
+ */
 export interface InfoResult {
     project: { id: string; name: string | null }
     credential: {
@@ -68,10 +64,8 @@ export interface InfoResult {
 }
 
 /**
- * MFA is per-user and opt-in. `enroll`/`enrollConfirm`/`disable` act as the
- * signed-in user, so they need the end-user access token. `challenge` does
- * not; it completes a login that returned `mfa_required`, exchanging the
- * short-lived challenge token for real session tokens.
+ * MFA is per-user and opt-in. `enroll`, `enrollConfirm` and `disable` need the user's access token;
+ * `challenge` completes a `mfa_required` login.
  */
 export class MfaApi {
     constructor(
@@ -126,14 +120,9 @@ export class MfaApi {
 }
 
 /**
- * Fronts DontCode Auth with the same shapes as the gateway. Two behaviours are
- * project settings (not API flags) and your code must handle both states:
- * email verification (signup may not return tokens) and MFA (login may be two
- * steps). Branch on the resolved value; never assume one round-trip.
- *
- * Pass `request` (the request your server is answering) on every call made
- * for a visitor, so the platform's per-visitor sign-in limits count that
- * visitor rather than your server (see `visitorHeaders`).
+ * DontCode Auth. Handle both settings: email verification (signup may return no tokens) and MFA
+ * (two-step login). Pass `request` on visitor calls so sign-in limits count the visitor, not your
+ * server.
  */
 export class AuthApi {
     readonly mfa: MfaApi
@@ -157,10 +146,8 @@ export class AuthApi {
     }
 
     /**
-     * What the browser needs to draw the bot check, and which forms it covers
-     * while the owner's Bot Protection is on. Draw it on those forms, and on
-     * any form whose call failed with `err.captchaRequired` (the platform can
-     * ask for one on its own while an app is under attack).
+     * What the browser needs to draw the bot check; draw it on covered forms and any call failing
+     * with `err.captchaRequired`.
      */
     captchaConfig(): Promise<BotCheckConfig> {
         return this.transport.get<BotCheckConfig>(`${AUTH_BASE}/captcha/config`)
@@ -171,15 +158,11 @@ export class AuthApi {
         return this.transport.get<SignupFormConfig>(`${AUTH_BASE}/signup/form`)
     }
 
-    /** Create an account. If the project requires email verification the
-     *  response has `verification_required: true` and NO tokens; collect a
-     *  code and call `verifyEmail`, then `login`.
-     *
-     *  The platform checks the address first. One that cannot receive mail or
-     *  is a throwaway inbox fails with 400 `UndeliverableEmailException`; a
-     *  likely typo of a working domain (gmai.com) pauses with 422
-     *  `EmailTypoSuspected`. Both may carry `err.didYouMean`: offer it, and to
-     *  keep a paused address as typed, call again with `acceptAsTyped: true`. */
+    /**
+     * Create an account; with verification on, no tokens: call `verifyEmail`, then `login`. Bad
+     * addresses fail 400 `UndeliverableEmailException`; likely typos 422 `EmailTypoSuspected`
+     * (retry with `acceptAsTyped: true`).
+     */
     signup(input: SignupInput): Promise<SignupResult> {
         return this.transport.json<SignupResult>(
             `${AUTH_BASE}/signup`,
@@ -196,9 +179,10 @@ export class AuthApi {
         )
     }
 
-    /** Authenticate. Branch on `mfa_required`: when true you hold only a
-     *  challenge (finish via `mfa.challenge`); otherwise `tokens` is your
-     *  session. A 403 `EmailNotVerified` means the email step isn't done. */
+    /**
+     * Authenticate. When `mfa_required` you hold only a challenge (finish with `mfa.challenge`).
+     * 403 `EmailNotVerified` means verify the email first.
+     */
     login(input: LoginInput): Promise<LoginResult> {
         return this.transport.json<LoginResult>(
             `${AUTH_BASE}/login`,
@@ -217,9 +201,10 @@ export class AuthApi {
         return this.transport.get<InfoResult>('/api/v1/info')
     }
 
-    /** Resolve the signed-in user from their access token, or `{ user: null }`.
-     *  This is a network round-trip; for a per-navigation guard prefer
-     *  `getSession`, which can answer offline and caches verified results. */
+    /**
+     * The signed-in user for an access token, or `{ user: null }`. A network call; per-navigation
+     * guards should use `getSession`.
+     */
     me(input: { accessToken: string; timeoutMs?: number } & ForVisitor): Promise<MeResult> {
         return this.transport.json<MeResult>(
             `${AUTH_BASE}/me`,
@@ -229,11 +214,8 @@ export class AuthApi {
     }
 
     /**
-     * Sign the person out: the platform ends this one sign-in, so a copy of the
-     * token stops working too, and their other devices stay signed in. Clear
-     * your own cookie whatever this answers: a 503 means the sign-in could not
-     * be ended right now, and the token then lasts until it expires. This
-     * client's `getSession` forgets the token either way.
+     * Ends this sign-in only. Clear your cookie whatever it answers; on a 503 the token lasts until
+     * it expires.
      */
     async logout(input: { accessToken: string } & ForVisitor): Promise<LogoutResult> {
         try {
@@ -248,27 +230,15 @@ export class AuthApi {
     }
 
     /**
-     * Resolve an access token into a session for a route guard, the one call
-     * that replaces "hit `me` on every navigation". Two modes:
-     *
-     *   - `'optimistic'` (default): decode the token locally and trust its
-     *     claims. Zero network, zero stall. The right default for gating page
-     *     loads. It does NOT verify the signature and will not notice a
-     *     server-side revocation until the token's own `exp`.
-     *   - `'verified'`: confirm against the gateway's `me`, cached for a short
-     *     TTL with a hard timeout. Use it before sensitive actions. On a
-     *     timeout/outage it returns `status: 'unavailable'` with the optimistic
-     *     user, so you choose whether to fail open rather than the SDK guessing.
-     *
-     * See the BYOC docs ("Sessions") for the full reasoning and best practices.
+     * Session for a route guard. 'optimistic' (default) trusts the unverified token and misses
+     * revocation until `exp`. Use 'verified' before sensitive actions; on outage it returns
+     * 'unavailable' and you decide.
      */
     getSession(input: GetSessionInput): Promise<SessionResult> {
         return this.sessions.getSession(input)
     }
 
-    /** Read the access token from a `Cookie` request header and resolve it, in
-     *  one call. `name` defaults to `dc_access_token`. Returns the anonymous
-     *  session when no cookie is present. */
+    /** `getSession` from a `Cookie` header; `name` defaults to `dc_access_token`. */
     sessionFromCookies(
         cookieHeader: string | null | undefined,
         options: { mode?: GetSessionInput['mode']; cookieName?: string } & ForVisitor = {}
@@ -322,9 +292,8 @@ export class AuthApi {
     }
 
     /**
-     * Self-serve account deletion, step one: email the signed-in person a
-     * 6-digit code. The address is the account's own; nothing in the call
-     * chooses it. Three requests an hour per account.
+     * Account deletion step one: emails the account's own address a 6-digit code. Three requests an
+     * hour per account.
      */
     requestAccountDeletion(
         input: { accessToken: string } & ForVisitor
@@ -337,10 +306,8 @@ export class AuthApi {
     }
 
     /**
-     * Step two: the code confirms it. The platform removes the person's
-     * identity and revokes every session of theirs; the rows your own tables
-     * hold for them are yours to delete, before this call. A wrong code
-     * answers `code_wrong` (five guesses), a stale one `code_expired`.
+     * Step two: removes the identity and revokes all sessions. Delete your own rows first.
+     * `code_wrong` (five guesses) or `code_expired`.
      */
     deleteAccount(input: DeleteAccountInput): Promise<SimpleResult> {
         return this.transport.json<SimpleResult>(

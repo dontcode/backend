@@ -1,11 +1,6 @@
 import type { BotCheckWidget } from '../types'
 
-/**
- * The render surface every supported vendor exposes. Turnstile, hCaptcha and
- * reCAPTCHA all take this shape, which is what lets one helper draw any of
- * them without your code naming one. Twin of @dontcode/auth's
- * src/client/components/bot-check.tsx.
- */
+/** Twin of @dontcode/auth's src/client/components/bot-check.tsx. */
 interface VendorGlobal {
     render: (
         container: HTMLElement,
@@ -80,9 +75,8 @@ export interface BotCheck {
 }
 
 /**
- * Draw the bot check `client.auth.captchaConfig()` described, into `container`
- * (an empty element on your form). Each token is good for one call: after a
- * submit, `reset()` for the next one.
+ * Draws the bot check from `client.auth.captchaConfig()` into an empty element. Tokens are
+ * single-use: `reset()` after each submit.
  */
 export async function renderBotCheck(
     container: HTMLElement,

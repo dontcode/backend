@@ -51,9 +51,8 @@ export class BucketClient {
     }
 
     /**
-     * Move/rename an object within the bucket. A file already at `to` is never written over
-     * unasked: the call fails with a 409 `NAME_TAKEN` (`err.body.path` names it) unless
-     * `onClash` says `replace` or `keep_both`. `object.key` says where it went.
+     * Move or rename an object. An existing file at `to` fails with 409 `NAME_TAKEN` unless
+     * `onClash` says `replace` or `keep_both`.
      */
     move(from: string, to: string, options: MoveOptions = {}): Promise<{ object: StorageObject }> {
         return this.op<{ object: StorageObject }>('move', {

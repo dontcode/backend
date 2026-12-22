@@ -1,18 +1,7 @@
 #!/usr/bin/env node
 /**
- * Refuse to publish source that is not on the remote.
- *
- * Every @dontcode package has shipped versions whose commits were never
- * pushed. For @dontcode/auth that turned into real data loss: 0.6.0 was
- * published from a laptop that was later wiped, and for a while the only
- * surviving copy of its source was the sourcesContent inside the published
- * sourcemaps.
- *
- * `pnpm publish` runs equivalent git checks on its own; `npm publish` runs
- * none. This lives in prepublishOnly so it applies to both, and so it cannot
- * be skipped by reaching for the other package manager out of habit.
- *
- * Escape hatch (emergencies only): DONTCODE_UNSAFE_PUBLISH=1
+ * Refuses to publish source not on the remote. Lives in prepublishOnly because `npm publish` runs
+ * no git checks. Emergency escape: DONTCODE_UNSAFE_PUBLISH=1
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'

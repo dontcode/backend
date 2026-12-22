@@ -2,13 +2,6 @@ import { dontcode } from '../dist/index.js'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
-/**
- * Every auth call made for a visitor names that visitor to the gateway, read
- * off the request the app's server is answering (src/visitor.ts), so the
- * platform's per-visitor sign-in limits count each visitor rather than the
- * app's server. `fetch` is mocked so nothing leaves the process.
- */
-
 let calls = []
 let responseBody = {}
 const realFetch = globalThis.fetch

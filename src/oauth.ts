@@ -10,11 +10,7 @@ import type {
 
 const AUTH_BASE = '/api/v1/auth'
 
-/**
- * How each provider is asked: its authorize URL, the scopes DontCode needs (a
- * verified email above all) and any extra parameters. Twins of @dontcode/auth
- * src/server/oauth.ts PROVIDER_PRESETS: change both together.
- */
+/** Twin of @dontcode/auth src/server/oauth.ts PROVIDER_PRESETS: change both together. */
 const PROVIDER_PRESETS: Record<
     OAuthProviderName,
     { authorizeUrl: string; scopes: string[]; extraParams?: Record<string, string> }
@@ -55,15 +51,8 @@ function randomState(): string {
 }
 
 /**
- * Social sign-in (Kakao, Google, GitHub, Apple) with the provider apps the
- * owner set up under Users > Sign-in settings. Their client secrets stay with
- * DontCode; your server only builds the authorize URL and hands the code back.
- *
- *   1. `providers()`: the buttons to show.
- *   2. `authorizeUrl({ provider, redirectUri })`: send the visitor there, with
- *      the returned `state` in a short-lived cookie (`serializeOAuthStateCookie`).
- *   3. On your callback, check the state (`oauthStateMatches`), then
- *      `callback({ provider, code, redirectUri })`: `login`'s answer.
+ * Social sign-in with the owner's provider apps: `providers()`, then `authorizeUrl` keeping `state`
+ * in a cookie (`serializeOAuthStateCookie`), then check it (`oauthStateMatches`) before `callback`.
  */
 export class OAuthApi {
     private cached?: { at: number; providers: OAuthProvider[] }
@@ -86,10 +75,7 @@ export class OAuthApi {
         return list
     }
 
-    /**
-     * The provider's authorize URL for this visitor. Throws when the owner has
-     * not turned that provider on, so a button is never shown that cannot work.
-     */
+    /** The provider's authorize URL; throws when the owner has not turned that provider on. */
     async authorizeUrl(input: OAuthAuthorizeInput): Promise<OAuthAuthorizeResult> {
         const preset = PROVIDER_PRESETS[input.provider]
         if (!preset) throw new Error(`Unknown sign-in provider "${input.provider}"`)
@@ -116,10 +102,8 @@ export class OAuthApi {
     }
 
     /**
-     * Finish the sign-in: the auth service exchanges the code with the owner's
-     * client secret and answers as `login` does (`tokens`, or `mfa_required`
-     * with a `challenge_token`). A new person is created on the way, with the
-     * project's sign-up rules applied. Check the state before calling this.
+     * Finish the sign-in, answering as `login` does (`tokens` or `mfa_required`). Check the state
+     * before calling this.
      */
     callback(input: OAuthCallbackInput): Promise<OAuthCallbackResult> {
         return this.transport.json<OAuthCallbackResult>(

@@ -3,12 +3,6 @@ import { startMockServer } from '../dist/mock/index.js'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
-/**
- * client.ai is @dontcode/ai's server API over /api/v1/ai. `fetch` is mocked
- * with real Response objects (streams and bytes included), so these pin the
- * wire shapes the gateway forwards and how the answers come back.
- */
-
 let calls = []
 let answers = []
 const realFetch = globalThis.fetch

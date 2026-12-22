@@ -1,13 +1,6 @@
 /**
- * Cookie helpers, framework-agnostic by design. They return strings: a
- * `Set-Cookie` header value to write, or a parsed token to read. Your framework
- * applies them (`headers.append('Set-Cookie', …)`, SvelteKit `cookies.set`, a
- * Next `Response` cookie, etc.). The SDK never owns a request or response.
- *
- * Defaults match how DontCode's own apps store the session: an httpOnly cookie
- * so JavaScript can't read the token, `Secure`, `SameSite=Lax`, path `/`, and a
- * 7-day max age. Cross-site setups (your app and the gateway on different sites)
- * need `sameSite: 'none'`, which forces `Secure` on.
+ * Framework-agnostic cookie helpers that return strings for your framework to apply. Defaults:
+ * httpOnly, Secure, SameSite=Lax, path /, 7 days; cross-site setups need sameSite 'none'.
  */
 
 /** Default cookie name for the end-user access token. */
@@ -92,11 +85,7 @@ export function readSessionToken(
 /** Default cookie name for a social sign-in's state. */
 export const DEFAULT_OAUTH_STATE_COOKIE_NAME = 'dc_oauth_state'
 
-/**
- * The callback path the project's Sign-in settings show the owner to register
- * with each provider, the one Insight apps use: one route for every provider,
- * which reads the provider back from the state cookie.
- */
+/** The callback path the owner registers with every provider, as shown in Sign-in settings. */
 export const OAUTH_CALLBACK_PATH = '/api/auth/oauth/callback'
 
 /** Ten minutes: long enough to sign in at the provider, short enough to go stale. */
@@ -119,10 +108,7 @@ export interface OAuthStateCookie {
     provider: string
 }
 
-/**
- * Build a `Set-Cookie` value that keeps a social sign-in's state and provider
- * for ten minutes, so one callback route serves every provider.
- */
+/** Build a `Set-Cookie` value keeping a social sign-in's state and provider for ten minutes. */
 export function serializeOAuthStateCookie(
     kept: OAuthStateCookie,
     options: OAuthStateCookieOptions = {}
@@ -162,11 +148,7 @@ export function readOAuthStateCookie(
     return { provider: value.slice(0, dot), state: value.slice(dot + 1) }
 }
 
-/**
- * Whether the state the provider sent back is the one you kept. Both must be
- * present and equal; compared without stopping at the first difference, so the
- * time it takes says nothing about the expected value.
- */
+/** Whether the returned state matches the kept one; compared in constant time. */
 export function oauthStateMatches(
     returned: string | null | undefined,
     kept: string | null | undefined

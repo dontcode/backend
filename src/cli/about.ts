@@ -1,8 +1,6 @@
 /**
- * What a folder's app is, in a line for start_app's `idea`, read from the folder itself (Elijah,
- * 2026-12-12: "Read the folder"): its package.json's description, else its pyproject.toml's, else
- * its README's title and first paragraph, else that it is to be rebuilt as it is. Insight reads
- * the code whole either way; this is only what the draft is called by until it does.
+ * A draft's one-line `idea` from package.json or pyproject.toml description, else the README, else
+ * "rebuild as is".
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'

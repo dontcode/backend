@@ -2,14 +2,6 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { describe, it } from 'node:test'
 
-/**
- * The `dontcode` command after its own server and sign-in by a code went (0.2.23;
- * the editor's docs/plans/one-ai-apps-server.md, step 6): every command says how
- * DontCode connects now, and `mcp` says it on stderr and fails, so a tool still
- * launching the old server shows why instead of reading words as its protocol.
- * `bring` and `logout` came in 0.2.25 (the editor's
- * docs/plans/doors-from-the-feature-review.md, C1; tests/bring.test.mjs).
- */
 const run = (...args) =>
     spawnSync(process.execPath, ['dist/cli.js', ...args], { encoding: 'utf8', env: {} })
 

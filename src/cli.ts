@@ -1,14 +1,7 @@
 #!/usr/bin/env node
 /**
- * `dontcode`: says how DontCode connects to AI tools, and brings an app made elsewhere.
- *
- * Its own server (`dontcode mcp`) and its sign-in by a code (`login`, `status`) went in 0.2.23
- * (the editor's docs/plans/one-ai-apps-server.md, step 6): Claude Code, Cursor and other coding
- * tools reach a person's apps through www.dontcode.co/ai, as ChatGPT and Claude do, and an app's
- * own code uses this package with its project key. `bring` (the editor's
- * docs/plans/doors-from-the-feature-review.md, C1) sends a folder there as a coding agent does,
- * signed in through the browser as one is, and `logout` ends that sign-in. Every other command
- * prints the way in, to stderr for `mcp` so a tool still launching it shows why it stopped.
+ * The `dontcode` command: says how to connect AI tools (www.dontcode.co/ai), and `bring` sends a
+ * folder to DontCode.
  */
 import { bring, bringArgs } from './cli/bring'
 import { openBrowser } from './cli/open-browser'
@@ -85,8 +78,8 @@ async function main(command: string | undefined, rest: string[]) {
             return
         }
         case 'mcp':
-            // A tool that launched the old server reads stdout as its protocol, so the words go to
-            // stderr, where it shows them, and the run fails.
+            // A tool that launched the old server reads stdout as protocol, so print to stderr and
+            // fail.
             process.stderr.write(CONNECT)
             process.exitCode = 1
             return

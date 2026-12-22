@@ -1,16 +1,6 @@
 /**
- * The mock gateway's AI: answers in the shapes the live AI service gives, with
- * no model behind them and none of the app's daily AI used, so its AI features run
- * offline. Chat echoes what it was asked, so a page shows something that
- * changes with its input; a stream sends that answer a word at a time; an
- * agent step calls no tool; speech answers a fixed line and a quarter second
- * of silent MP3 (the Insight SDK's test-world answers).
- *
- * Speech is held to the speech notice as the live gateway holds it: the mock
- * answers its own notice (version 'mock', placeholder words, never the live
- * ones, which DontCode keeps beside its provider) and refuses a speech call
- * that does not carry that version, so an app that forgets the notice finds
- * out offline.
+ * The mock's AI: live response shapes, no model and no daily AI used. Speech requires the mock
+ * notice version, as the live gateway requires its own.
  */
 
 export type MockAiAnswer =

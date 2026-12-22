@@ -1,17 +1,7 @@
 /**
- * The buyer's receipt page, the one an Insight app serves at /r/<number>
- * (twin of @dontcode/payments' src/server/receipt-page.ts: change them
- * together). Every completed payment's receipt email links to
- * /r/<number>?t=<token> on the app's primary domain; a Backend app mounts
- * `client.payments.handleReceiptRequest` there (Elijah, 2026-11-15).
- *
- * It answers one complete, printable HTML page in the receipt's language: the
- * owner's business and branding, the line items, the amount in its currency,
- * how and when it was paid, a refund, the buyer, a Print / Save as PDF button.
- * Every value in it is text an owner or a buyer typed, so every one is
- * escaped, the logo must be an https URL and the color a hex code; the page
- * carries a nonce-based Content-Security-Policy, is never indexed, never
- * cached and never sends its URL (and so the token) on as a referrer.
+ * The buyer's receipt page. Twin of @dontcode/payments src/server/receipt-page.ts: change together.
+ * Values are user text: escape all, https logo, hex color; keep noindex, no-store, no-referrer and
+ * CSP nonce.
  */
 import type { ClientReceiptView } from './types'
 

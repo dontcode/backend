@@ -1,37 +1,16 @@
 import type { ConnectionToken } from '../types'
 
 /**
- * Realtime in the browser: subscribe and publish over the socket your server
- * opened the door to. The API key never reaches the page: your server mints a
- * channel-scoped token (`client.realtime.mintToken`) for a visitor it has
- * checked, taking who they are from their session, and this:
- *
- *   1. asks your route (or your `getToken`) for a token for its channels;
- *   2. opens a WebSocket with it, ready when the service says which channels
- *      it may publish to, who it sends as and when its token ends;
- *   3. fans messages out per channel, each with `from`, the sender as the
- *      service stamped it (none for your server's own publishes);
- *   4. renews the token a minute before it ends (a fifth of its life for a
- *      token shorter than five minutes), waiting for the new socket to be
- *      ready before closing the old one, and reconnects with backoff when the
- *      socket drops, until your route refuses (403, or any 4xx but 408 and
- *      429). A socket the service closed because its token ended (4001) is a
- *      renewal that came late, never an error.
- *
- * Twin of @dontcode/realtime's client (src/client/realtime-client.ts). Its
- * Backend parts: `getToken` beside `endpoint`, `onError` beside the console,
- * and renewal timed for a token as short as your server mints.
+ * Browser realtime with a channel-scoped token your server mints; renews and reconnects until your
+ * route refuses. Twin of @dontcode/realtime src/client/realtime-client.ts.
  */
 
 export interface RealtimeMessage<T = unknown> {
     channel: string
     payload: T
     /**
-     * Who sent it, as the service stamped it from the sender's own token: the
-     * `identity` your server minted it with, or `anon:<connection id>` for a
-     * token minted without one. Absent on a message your server published
-     * (`client.realtime.publish`). A sender cannot set it, so trust it over
-     * any name inside the payload.
+     * The sender as stamped by the service (identity or `anon:<id>`); absent for server publishes.
+     * Senders can't set it, so trust it over names in the payload.
      */
     from?: string
 }
@@ -39,13 +18,9 @@ export interface RealtimeMessage<T = unknown> {
 export type RealtimeHandler<T = unknown> = (message: RealtimeMessage<T>) => void
 
 /**
- * Why `onError` was called:
- *
- * - `publish_not_granted`: this connection may not send on that channel
- *   (your server mints it with the channel in `publish`). Nobody received it.
- * - `invalid_frame`: the service could not read what this connection sent.
- * - `token_refused`: your token route refused (403, or another 4xx but 408
- *   and 429). The connection is closed and will not reconnect.
+ * `publish_not_granted`: channel not granted for sending
+ * `invalid_frame`: the service couldn't read a frame
+ * `token_refused`: your route refused; no reconnect
  */
 export type RealtimeErrorCode = 'publish_not_granted' | 'invalid_frame' | 'token_refused'
 
@@ -73,21 +48,15 @@ export interface ConnectRealtimeOptions {
     /** The channels this page uses: the token is minted for exactly these. */
     channels: string[]
     /**
-     * Your route that answers `client.realtime.mintToken(...)` for this visitor:
-     * POSTed `{ channels }`, answering `{ token, url }`. It takes who the person
-     * is from their session. Default `/api/realtime`. Or pass `getToken` to
-     * fetch it your own way.
+     * Your route that mints tokens: POST `{ channels }`, returns `{ token, url }`, taking identity
+     * from the session. Default `/api/realtime`.
      */
     endpoint?: string
     /**
-     * Fetch the token your own way. Throw an error with `status` 403 (a
-     * DontCodeError carries one) to refuse: the connection stops asking.
+     * Fetch the token your own way; throw an error with `status` 403 to stop the connection asking.
      */
     getToken?: (request: { channels: string[] }) => Promise<ConnectionToken>
-    /**
-     * Something was refused once the connection was open: a publish, a frame
-     * or a new token (`code` says which). Without it, each is a console error.
-     */
+    /** A publish, frame or new token was refused (see `code`); without it, a console error. */
     onError?: (error: RealtimeError) => void
 }
 
@@ -137,11 +106,7 @@ function statusOf(error: unknown): number | undefined {
     return typeof status === 'number' ? status : undefined
 }
 
-/**
- * The service's clock when it signed the token (its `iat`, whole seconds),
- * for a token from `getToken`, which hands over no Date header. Null when the
- * token's claims cannot be read.
- */
+/** The token's `iat`, for `getToken` tokens that come with no Date header; null if unreadable. */
 function issuedAtMs(token: string): number | null {
     const parts = token.split('.')
     if (parts.length !== 3) return null
@@ -185,9 +150,7 @@ function readyOf(socket: WebSocket, frame: Record<string, unknown>): Ready {
 }
 
 /**
- * How long until a token with `left` ms to live renews: a minute ahead, or a
- * fifth of its life for a short one, never sooner than a second; 5 s when its
- * end already looks past (the close at expiry renews sooner if it is).
+ * Renews a minute ahead (a fifth of life for short tokens), at least 1 s out; 5 s if already past.
  */
 function renewalDelay(left: number): number {
     if (left <= 0) return RENEW_AT_LEAST_MS
@@ -213,10 +176,8 @@ export class RealtimeConnection {
     }
 
     /**
-     * Who this connection sends as, as every message it publishes is stamped:
-     * the identity your server minted its token with, or `anon:<id>` (a new
-     * one each time the connection renews). Compare it with `msg.from` to tell
-     * this page's own messages, which come back to it too. Null until open.
+     * The name this connection's messages are stamped with (changes on renewal if anonymous).
+     * Compare with `msg.from` to spot your own; null until open.
      */
     get from(): string | null {
         return this.sender
@@ -447,10 +408,8 @@ export class RealtimeConnection {
     }
 
     /**
-     * Send to a channel the token grants publish on. Everyone on the channel
-     * receives it, this page included, stamped with this connection's `from`.
-     * Anywhere else is refused here as `publish_not_granted` (to `onError`, or
-     * the console), never thrown and never sent.
+     * Sends to a channel the token may publish on; you receive it too. Otherwise reports
+     * `publish_not_granted`, never throws.
      */
     publish(channel: string, payload: unknown): void {
         if (!this.channels.includes(channel) || !this.publishable.has(channel)) {

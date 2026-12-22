@@ -42,16 +42,6 @@ import { join } from 'node:path'
 import { after, before, beforeEach, describe, it } from 'node:test'
 import { inflateRawSync } from 'node:zlib'
 
-/**
- * `dontcode bring` (the editor's docs/plans/doors-from-the-feature-review.md, C1 and decision 8):
- * a folder brought to DontCode and rebuilt as a new app, as a coding agent brings one through the
- * AI apps server. Signed in through the browser once, as Claude Code is (registered, PKCE, a code
- * back on this computer, kept for the person alone); the folder zipped as upload_code asks (git's
- * files, no dependencies, nothing hidden, no secrets file or link); sent to the private address;
- * then start_app and create_app, or the draft opened for its designs (Elijah's picks, 2026-12-12).
- * All against a DontCode stood up here.
- */
-
 const temp = (name) => mkdtempSync(join(tmpdir(), `bring-${name}-`))
 const write = (dir, path, content) => {
     mkdirSync(join(dir, path, '..'), { recursive: true })

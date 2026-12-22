@@ -4,28 +4,6 @@ import { startMockServer } from '../dist/mock/index.js'
 import assert from 'node:assert/strict'
 import { after, afterEach, before, describe, it } from 'node:test'
 
-/**
- * dontcode/browser's realtime, the twin of @dontcode/realtime's client:
- *
- *   1. It asks for its channels and nothing else: who the person is and how
- *      long the token lives are the server's to decide.
- *   2. It is open once the service says the socket is ready; every message
- *      carries `from` as the service stamped it, none for the server, and a
- *      `from` of another shape is dropped.
- *   3. It renews a minute before the token ends (a fifth of a short token's
- *      life), by the route's or the token's clock, and the new socket is
- *      ready before the old one closes; a close at expiry (4001) renews at
- *      once and is no error.
- *   4. A refusal from the token source (403) stops it for good; other
- *      failures retry with backoff.
- *   5. A publish its token does not grant, and a frame the service refuses,
- *      reach `onError`, never thrown and never sent.
- *
- * Against the mock gateway's real WebSocket where it can be (here `getToken`
- * calls the SDK directly, as a route would), and a scripted socket where the
- * service's timing has to be steered.
- */
-
 let mock
 let server
 
@@ -68,9 +46,8 @@ async function until(check, ms = 3000) {
 }
 
 /**
- * The service's side of one socket, played by the test: it opens on the next
- * tick and says ready right after (unless `ScriptedSocket.autoReady` is null),
- * records what the client sends and whether the client closed it.
+ * The test plays the service's side of a socket: ready follows open unless
+ * `ScriptedSocket.autoReady` is null.
  */
 class ScriptedSocket {
     static all = []

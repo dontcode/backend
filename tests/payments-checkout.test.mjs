@@ -5,12 +5,7 @@ import { PaymentWindowError, pay, renderPayPal } from '../dist/browser/index.js'
 import { dontcode, isDontCodeError } from '../dist/index.js'
 import { startMockServer } from '../dist/mock/index.js'
 
-/**
- * A checkout as an Insight app runs it, for a Backend app: what the store
- * takes, cards from abroad, and the browser's payment window and PayPal
- * button. PortOne's browser SDK is a fake on `window.PortOne`, installed the
- * way its script installs it.
- */
+/** PortOne's browser SDK is faked on `window.PortOne`. */
 
 let calls = []
 let answers = []

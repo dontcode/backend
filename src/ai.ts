@@ -185,9 +185,8 @@ export class AiImageApi {
 }
 
 /**
- * Speech: a recording in, what was said out; text in, the MP3 of it spoken out. Before a person
- * first records or is read to, show them the speech notice (`notice()`) and send the version
- * they accepted on every call.
+ * Speech to text and text to speech. Show a person the notice (`notice()`) before they record or
+ * are read to, and send the accepted version on every call.
  */
 export class AiSpeechApi {
     constructor(private readonly transport: Transport) {}
@@ -241,10 +240,8 @@ export class AiSpeechApi {
 }
 
 /**
- * Agents: the model calls your tools in a loop. Each step is one model call at
- * DontCode; your server runs the tools it asks for (DontCode never sees their
- * code, only their schemas) and the loop goes on until a step calls none, or
- * `maxSteps` runs out.
+ * The model calls your tools in a loop until a step calls none or `maxSteps` runs out; your server
+ * runs them, DontCode sees only schemas.
  */
 export class AiAgentApi {
     constructor(private readonly transport: Transport) {}
@@ -378,14 +375,8 @@ export class AiAgentApi {
 }
 
 /**
- * AI for your server, as an Insight app's server has it (@dontcode/ai): chat, vision, image
- * generation, speech and tool-using agents, included in the owner's plan up
- * to the app's daily AI limit, which the plan sets and which resets at
- * midnight Korean time. Past it a call fails with a 429 DontCodeError whose
- * code is `PAGE_AI_DAILY_LIMIT` (`err.quotaExceeded` is true): tell the
- * person the feature is back tomorrow rather than retrying. Server only: the
- * API key never reaches a browser, so a page calls your own route, which
- * checks who is asking first, so one person cannot use up everyone's day.
+ * Server-only AI in the owner's plan up to a daily limit (resets midnight Korean time); past it,
+ * 429 `PAGE_AI_DAILY_LIMIT`. Call it from your own route that checks who is asking.
  */
 export class AiApi {
     readonly chat: AiChatApi

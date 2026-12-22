@@ -1,7 +1,4 @@
-/**
- * An address opened in the person's own browser, as the system opens a link. The command always
- * says the address too, for a computer with no browser to open (a server, a container).
- */
+/** The command also prints the address, for machines with no browser. */
 import { spawn } from 'node:child_process'
 
 export function openBrowser(url: string, platform: NodeJS.Platform = process.platform): void {

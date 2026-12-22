@@ -4,11 +4,6 @@ import { afterEach, beforeEach, describe, it } from 'node:test'
 import { dontcode, isDontCodeError } from '../dist/index.js'
 import { startMockServer } from '../dist/mock/index.js'
 
-/**
- * Email as an Insight app sends it: recipients named by who controls them,
- * broadcasts to a role, and the owner's address for a page.
- */
-
 let calls = []
 let answers = []
 const realFetch = globalThis.fetch

@@ -7,26 +7,15 @@ const REALTIME_PATH = '/api/v1/realtime'
 const DEFAULT_TOKEN_TTL = 600
 
 /**
- * Realtime control plane: a typed proxy over `/api/v1/realtime`. This is the
- * server side: mint connection tokens for browsers, publish messages, and read
- * presence. The WebSocket itself terminates at the realtime service: hand the
- * `{ token, url }` from `mintToken` to a browser and connect to
- * `${url}?token=${token}` (`connectRealtime` from `dontcode/browser` does it).
- * Channels are namespaced to your project by the gateway.
- *
- * Your server decides who the person is and what they may hear and send: the
- * identity comes from their session, never from the request.
+ * Server side of realtime; `connectRealtime` from `dontcode/browser` uses the token. Take identity
+ * from the session, never the request.
  *
  * ```ts
- * // In your token route, after reading the session:
  * const conn = await client.realtime.mintToken({
  *     channels: [`room:${id}`, `user:${session.userId}`],
- *     publish: [`room:${id}`], // they send only in the room; none when left out
+ *     publish: [`room:${id}`],
  *     identity: session.userId,
- * }) // 10 minutes; connectRealtime renews a minute before
- * // → return conn to the browser
- *
- * // From anywhere on your backend (its messages carry no `from`):
+ * })
  * await client.realtime.publish(`room:${id}`, { text: 'hello' })
  * ```
  */
@@ -34,11 +23,8 @@ export class RealtimeApi {
     constructor(private readonly transport: Transport) {}
 
     /**
-     * Mint a short-lived, channel-scoped connection token for a browser. A
-     * malformed request is a 400 DontCodeError whose `body.error` says why:
-     * `channels_required`, `invalid_channel`, `too_many_channels` (with
-     * `limit`), `invalid_publish`, `publish_not_in_channels` or
-     * `invalid_identity`.
+     * Mint a short-lived, channel-scoped browser token; a malformed request is a 400 whose
+     * `body.error` says why.
      */
     mintToken(input: MintConnectionTokenInput): Promise<ConnectionToken> {
         return this.transport.json<ConnectionToken>(`${REALTIME_PATH}/token`, {
@@ -51,9 +37,8 @@ export class RealtimeApi {
     }
 
     /**
-     * Publish a message to a channel. Returns how many subscribers it reached.
-     * It reaches them with no `from`, so a page tells your server's messages
-     * apart from a visitor's.
+     * Publish to a channel and return how many it reached; delivered with no `from`, marking it as
+     * your server's.
      */
     async publish(channel: string, payload: unknown): Promise<number> {
         const r = await this.transport.json<{ delivered: number }>(`${REALTIME_PATH}/publish`, {

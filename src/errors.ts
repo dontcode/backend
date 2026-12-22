@@ -1,19 +1,8 @@
 import { isQuotaRefusal, type RateLimitStatus } from './rate-limit'
 
 /**
- * Every non-2xx response from the gateway surfaces as a DontCodeError. The
- * platform's error envelope is `{ error, ... }`, sometimes with a machine
- * `code` (e.g. `EmailNotVerified`, `ChallengeExpired`, `MfaNotOffered`) or
- * rate-limit fields. We preserve the whole body so callers can branch on it.
- *
- * Note: many "one more step" auth states (signup needing email verification,
- * login returning `mfa_required`) are 2xx successes, NOT errors; inspect the
- * resolved value for those. Errors are reserved for actual failures.
- *
- * Transport failures (no HTTP response at all) also surface as a DontCodeError
- * so callers have one error type: a timeout is status 408 / code `Timeout`, and
- * any other network failure is status 0 / code `NetworkError`. Neither is a
- * `401`, so a guard can distinguish "backend unavailable" from "signed out".
+ * Every failed request throws this, keeping the whole body: a timeout is 408 `Timeout`, a network
+ * failure 0 `NetworkError`. "One more step" states like `mfa_required` are successes, not errors.
  */
 export interface DontCodeErrorBody {
     error?: string
@@ -44,9 +33,7 @@ export class DontCodeError extends Error {
     readonly code?: string
     /** The raw parsed response body. */
     readonly body: DontCodeErrorBody
-    /** Budget the responder reported alongside this failure, when it reported
-     *  one. Present on rate-limit refusals, and on any other failure from a
-     *  namespace that counts requests. */
+    /** The rate-limit budget reported alongside this failure, when there was one. */
     readonly rateLimit?: RateLimitStatus
 
     constructor(status: number, body: DontCodeErrorBody, rateLimit?: RateLimitStatus) {
@@ -63,33 +50,25 @@ export class DontCodeError extends Error {
     }
 
     /**
-     * True when the request was refused for spending a rate-limit budget.
-     *
-     * Checks the body's `rate_limit` flag as well as the status: a 429 is the
-     * common shape, but not the only one a refusal can arrive in, and treating
-     * status alone as the test silently misreads the others as ordinary errors.
-     * A used-up plan quota is a 429 as well, and is not a rate limit: see
-     * `quotaExceeded`.
+     * True when refused for spending a rate-limit budget, by status 429 or the body's `rate_limit`
+     * flag. A used-up plan quota is not one: see `quotaExceeded`.
      */
     get rateLimited(): boolean {
         return !this.quotaExceeded && (this.status === 429 || this.body.rate_limit === true)
     }
 
     /**
-     * True when the project's plan quota for the period is used up: the
-     * month's database reads or writes (`DB_QUOTA_EXCEEDED`), the app's AI
-     * for the day (`PAGE_AI_DAILY_LIMIT`, back at midnight Korean time), or
-     * the day's or month's emails. Unlike a rate limit, waiting and retrying
-     * is refused the same way until the period turns over or the owner moves
-     * to a bigger plan, so do not retry it; `retryAfter` is `undefined`.
+     * True when the plan's quota for the period is used up (database, daily AI, or emails). Do not
+     * retry: only a new period or a bigger plan clears it.
      */
     get quotaExceeded(): boolean {
         return isQuotaRefusal(this.status, this.body)
     }
 
-    /** Seconds to wait before retrying, when the responder said. `undefined`
-     *  means it didn't, not that retrying immediately is fine. Never set on a
-     *  used-up quota, which no wait clears. */
+    /**
+     * Seconds to wait before retrying; `undefined` means unsaid, not that retrying now is fine.
+     * Never set on a used-up quota.
+     */
     get retryAfter(): number | undefined {
         if (this.quotaExceeded) return undefined
         if (this.rateLimit?.retryAfter !== undefined) return this.rateLimit.retryAfter
@@ -97,17 +76,18 @@ export class DontCodeError extends Error {
         return typeof timeleft === 'number' && Number.isFinite(timeleft) ? timeleft : undefined
     }
 
-    /** A corrected email address the platform suggested on a sign-up
-     *  refusal (e.g. `jane@gmail.com` for `jane@gmai.com`), safe to offer the
-     *  person typing. */
+    /**
+     * A corrected email address suggested on a sign-up refusal (e.g. `jane@gmail.com` for
+     * `jane@gmai.com`).
+     */
     get didYouMean(): string | undefined {
         return typeof this.body.did_you_mean === 'string' ? this.body.did_you_mean : undefined
     }
 
-    /** True when the auth service wants the bot check: show (or reset) the
-     *  widget and let the person try again with its token (`CaptchaRequired`,
-     *  or `CaptchaFailed` for a token it rejected). Only asked of an app that
-     *  announced it can show one (`botCheck`). */
+    /**
+     * True when the auth service wants the bot check (`CaptchaRequired` or `CaptchaFailed`): show
+     * or reset the widget and retry with its token.
+     */
     get captchaRequired(): boolean {
         return this.body.captcha_required === true
     }

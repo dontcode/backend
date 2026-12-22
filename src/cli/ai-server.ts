@@ -1,9 +1,4 @@
-/**
- * One call to a tool of DontCode's AI apps server (www.dontcode.co/ai), the one Claude, ChatGPT
- * and coding tools call: a JSON-RPC `tools/call` over its stateless Streamable HTTP, answered in
- * JSON. `dontcode bring` calls upload_code, start_app and create_app there, as a coding agent
- * does, with its own sign-in (sign-in.ts).
- */
+/** One JSON-RPC `tools/call` to www.dontcode.co/ai over stateless Streamable HTTP. */
 import type { Fetch } from './sign-in'
 
 /** The tool's answer: its status (ok, queued, waiting, refused, failed), words and fields. */

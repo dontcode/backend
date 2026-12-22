@@ -1,21 +1,7 @@
 /**
- * Who your server is calling the auth service for.
- *
- * The platform limits sign-in attempts per visitor (ten failed passwords from
- * one address in 15 minutes, and the like). The gateway only ever sees your
- * server, so every auth call made for a visitor names that visitor, read off
- * the request your server is answering for them: their IP address, their
- * browser's user agent and, when your host reports it, their country. Without
- * them every visitor of your app would count as one, and ten mistyped
- * passwords would refuse everyone's sign-in.
- */
-
-/**
- * The headers the visitor travels in. Twins, change all together: the v1
- * gateway (dontcode-backend lib/public-api/visitor.ts, VISITOR_HEADERS), which
- * passes them on only for a request carrying your API key; the auth service
- * (auth-service lib/auth/visitor.ts, VISITOR_HEADERS); and @dontcode/auth
- * (src/server/visitor-headers.ts).
+ * Twins, change together: dontcode-backend lib/public-api/visitor.ts, auth-service
+ * lib/auth/visitor.ts and @dontcode/auth src/server/visitor-headers.ts. The gateway passes them
+ * only with your API key.
  */
 export const VISITOR_HEADERS = {
     ip: 'x-dontcode-client-ip',
@@ -34,12 +20,7 @@ export interface HeaderGetter {
 /** Node's `req.headers` (Express, Fastify, Koa): lower-cased names. */
 export type HeaderRecord = { readonly [name: string]: string | readonly string[] | undefined }
 
-/**
- * The request your server is answering, in whatever shape your framework
- * hands it over: a Fetch `Request` (Next route handlers, SvelteKit, Remix,
- * Hono's `c.req.raw`), Node's `req` (Express, Fastify, Koa), or its headers
- * alone (`await headers()` in a Next server action).
- */
+/** The request your server is answering: a Fetch `Request`, Node's `req`, or its headers alone. */
 export type VisitorRequest =
     | { readonly headers: HeaderGetter | HeaderRecord }
     | HeaderGetter
@@ -85,20 +66,9 @@ function headerReader(request: VisitorRequest): (name: string) => string | undef
 }
 
 /**
- * The headers that name the visitor of the request your server is answering,
- * or `{}` when there is no request or nothing in it to go on. It never throws.
- *
- * The address is the first entry of `x-forwarded-for`, else `x-real-ip`, and
- * only when it is a single valid IP. Vercel sets both to the address that
- * connected and overwrites whatever a visitor sends in them. On a host whose
- * proxy appends to `x-forwarded-for` instead, its first entry is what the
- * visitor sent, which can only move your own app's per-visitor counters: the
- * platform keeps them per project. The user agent is the request's own,
- * trimmed and cut at MAX_AGENT_LENGTH; the country is the two letters your
- * host reports, upper-cased.
- *
- * A visitor who sends `x-dontcode-client-*` headers to your app changes
- * nothing: they are never read here.
+ * Headers naming the visitor, or `{}`; never throws. IP from the first `x-forwarded-for` entry or
+ * `x-real-ip` (spoofable behind appending proxies, affecting only your app's counters). Incoming
+ * `x-dontcode-client-*` headers are never read.
  */
 export function visitorHeaders(request: VisitorRequest | null | undefined): Record<string, string> {
     if (!request || typeof request !== 'object') return {}
@@ -126,11 +96,8 @@ export function visitorHeaders(request: VisitorRequest | null | undefined): Reco
 /** Mixed into every auth input made for one of your visitors. */
 export interface ForVisitor {
     /**
-     * The request your server is answering for this visitor (see
-     * `VisitorRequest`). Their address, user agent and country go with the
-     * call, so the platform's per-visitor sign-in limits count them rather
-     * than your server. Leave it out and the call still works; the per-address
-     * limit is then skipped for it.
+     * The visitor's request, so per-visitor sign-in limits count them rather than your server;
+     * without it the per-address limit is skipped.
      */
     request?: VisitorRequest
 }

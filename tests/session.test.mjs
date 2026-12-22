@@ -10,13 +10,6 @@ import {
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
-/**
- * The session helpers are the fix for "auth guard stalls 20s then false-logs-out
- * the user". These tests pin the two behaviours that matter: optimistic mode
- * never touches the network, and a slow/unreachable gateway fails fast and
- * typed (never silently as a 401).
- */
-
 // --- a fetch mock whose behaviour each test sets via `fetchImpl` -------------
 let calls = []
 let fetchImpl = null

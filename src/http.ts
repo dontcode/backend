@@ -2,28 +2,27 @@ import { DontCodeError, type DontCodeErrorBody } from './errors'
 import { readRateLimit, type RateLimitHints, type RateLimitStatus } from './rate-limit'
 import { visitorHeaders, type ForVisitor } from './visitor'
 
-/** Default per-request timeout. Without one, a slow or unreachable gateway can
- *  hang a request for the platform's full socket timeout (tens of seconds),
- *  which is the single worst failure mode for an auth guard on the hot path. */
+/** Default per-request timeout, so a slow gateway cannot hang an auth guard for tens of seconds. */
 export const DEFAULT_TIMEOUT_MS = 10_000
 
 export interface TransportConfig {
     /** Project API key. When absent, no Authorization header is sent and the
      *  gateway responds with its own "Missing API key" 401. */
     apiKey?: string
-    /** The app's own public URL, already normalized to an origin. Sent as
-     *  `X-App-Url` so the project console can mark the deployment live and
-     *  capture a site thumbnail. */
+    /**
+     * The app's public origin, sent as `X-App-Url` so the project console can mark the deployment
+     * live and capture a thumbnail.
+     */
     appUrl?: string
     /** Gateway origin, already normalized (no trailing slash). */
     baseUrl: string
     /** Per-request timeout in ms. Defaults to `DEFAULT_TIMEOUT_MS`; `0` (or any
      *  non-positive value) disables it. */
     timeoutMs?: number
-    /** Called with the rate-limit status of every counted response, refusals
-     *  and successes alike. The success case is the useful one: it lets an app
-     *  ease off at 80% of a budget instead of finding the ceiling by hitting
-     *  it. Throwing from here cannot fail the request. */
+    /**
+     * Called with the rate-limit status of every counted response, successes included, so an app
+     * can ease off early. Throwing here cannot fail the request.
+     */
     onRateLimit?: (status: RateLimitStatus) => void
 }
 
@@ -37,11 +36,7 @@ export interface RequestOptions extends ForVisitor {
     headers?: Record<string, string>
 }
 
-/**
- * The single place network requests are made. Everything else in the SDK is a
- * typed shape around `json()` / `multipart()`. No retries, no caching, just a
- * faithful proxy of the v1 gateway.
- */
+/** The single place network requests are made: no retries, no caching. */
 export class Transport {
     /** Latest status per namespace. Per namespace because that is how the
      *  budgets are cut: `db` having room says nothing about `db/migrate`. */
@@ -79,11 +74,8 @@ export class Transport {
     }
 
     /**
-     * One fetch, with a timeout that turns "hung socket" into a fast, typed
-     * failure. A timeout surfaces as `DontCodeError` with status 408 / code
-     * `Timeout`; any other transport failure (DNS, refused, offline) as status
-     * 0 / code `NetworkError`. Both are distinct from a real `401`, so an auth
-     * guard can tell "backend is down" apart from "user is signed out".
+     * A timeout throws 408 `Timeout` and other transport failures 0 `NetworkError`, so a guard can
+     * tell "backend down" from 401 "signed out".
      */
     private async send(path: string, init: RequestInit, opts?: RequestOptions): Promise<Response> {
         const timeoutMs = this.timeout(opts)
@@ -172,9 +164,8 @@ export class Transport {
     }
 
     /**
-     * POST a body and hand back the response itself once it is known to be
-     * ok: for answers that are not one JSON document (server-sent events,
-     * audio bytes). A failure throws the same DontCodeError `json()` would.
+     * POST and return the response itself once ok, for server-sent events or audio; a failure
+     * throws as `json()` would.
      */
     async raw(path: string, body: string | FormData, opts?: RequestOptions): Promise<Response> {
         const headers = this.headers(opts)

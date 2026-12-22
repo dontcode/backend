@@ -4,12 +4,6 @@ import { after, before, describe, it } from 'node:test'
 import { dontcode, isDontCodeError } from '../dist/index.js'
 import { startMockServer } from '../dist/mock/index.js'
 
-/**
- * include on the mock gateway, which runs the gateway's executor against real
- * Postgres (PGlite): the SQL that ranks related rows per parent, the catalog
- * read that finds the foreign keys, and the stitching all run for real.
- */
-
 let mock
 let client
 

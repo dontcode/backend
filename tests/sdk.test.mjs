@@ -2,12 +2,6 @@ import { DontCodeError, dontcode, isDontCodeError } from '../dist/index.js'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
-/**
- * The SDK is a faithful proxy: these tests assert it forms the exact requests
- * the v1 gateway expects (URL, method, headers, body) and shapes responses the
- * way callers consume them. `fetch` is mocked so nothing leaves the process.
- */
-
 let calls = []
 let nextResponse = null
 const realFetch = globalThis.fetch

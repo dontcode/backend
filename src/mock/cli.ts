@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 /**
- * `dontcode-mock` — start a local DontCode gateway for development.
- *
- *   npx dontcode-mock                       # http://localhost:4000, data in ./.dontcode-mock
+ * Start a local DontCode gateway for development.
+ *   npx dontcode-mock # http://localhost:4000, data in ./.dontcode-mock
  *   npx dontcode-mock --port 5000
- *   npx dontcode-mock --data-dir .dc        # persist elsewhere
- *   npx dontcode-mock --ephemeral           # in-memory, starts empty each run
- *   npx dontcode-mock --api-key dc_my_key   # require exactly this key
- *
- * Env equivalents: DONTCODE_MOCK_PORT, DONTCODE_MOCK_DATA_DIR, DONTCODE_MOCK_API_KEY.
+ *   npx dontcode-mock --data-dir .dc # persist elsewhere
+ *   npx dontcode-mock --ephemeral # in-memory, starts empty each run
+ *   npx dontcode-mock --api-key dc_my_key # require exactly this key
+ * Env: DONTCODE_MOCK_PORT, DONTCODE_MOCK_DATA_DIR, DONTCODE_MOCK_API_KEY.
  */
 import { startMockServer, type MockServerOptions } from './server'
 

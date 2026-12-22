@@ -2,12 +2,6 @@ import { dontcode, isDontCodeError } from '../dist/index.js'
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, it } from 'node:test'
 
-/**
- * The gateway reports rate-limit budgets on every counted response, successes
- * included. These tests pin the SDK's job: get that signal out of the headers
- * and into the caller's hands, per namespace, on both paths.
- */
-
 let nextResponse = null
 const realFetch = globalThis.fetch
 
@@ -117,10 +111,8 @@ describe('rate-limit headers on successful responses', () => {
 
 describe('namespaces agree with the names the gateway reports', () => {
     /**
-     * The gateway only names a budget when it refuses one; the SDK names it on
-     * every call by deriving it from the path. Those two names have to be the
-     * same string, or `err.scope` and `err.rateLimit.namespace` describe one
-     * bucket under two keys and anything counting per namespace double-counts.
+     * The path-derived name must equal the gateway's refusal scope, or one bucket is counted under
+     * two keys.
      */
     it('agrees with the gateway on a nested namespace', async () => {
         const client = dontcode({ apiKey: 'dc_test' })
@@ -323,11 +315,8 @@ describe('rate limits on the error path', () => {
 
 describe('a budget the gateway names rather than the path implies', () => {
     /**
-     * `/api/v1/db` carries two budgets, reads and writes, and the URL is the
-     * same for both. The gateway therefore names the one it counted in
-     * `RateLimit-Scope`, and that name has to win: guessing `db` from the path
-     * would file both under one key, where each response overwrites the other's
-     * reading and the caller paces itself off a number that flips.
+     * `/api/v1/db` has read and write budgets on one URL, so the gateway's `RateLimit-Scope` must
+     * win.
      */
     it('files a budget under the scope the gateway reports, not the path', async () => {
         const client = dontcode({ apiKey: 'dc_test' })

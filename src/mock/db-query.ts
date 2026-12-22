@@ -1,16 +1,6 @@
 /**
- * Structured-query executor for the local mock's /api/v1/db endpoint.
- *
- * This is a faithful port of the platform gateway's executor: it speaks the
- * exact `{ operation, tableName, options }` wire protocol and produces the same
- * `{ data }` envelopes and status codes (notably 409 on unique/FK conflict, the
- * idempotency signal the SDK relies on). Keeping the SQL generation identical to
- * production is the whole point — a query that works against the mock works
- * against the real gateway and vice versa.
- *
- * The only difference from the platform copy is the database handle: instead of
- * a pooled `pg` connection it runs against any `Queryable` (the mock backs this
- * with in-process Postgres via PGlite), so there are no external services.
+ * Port of the gateway's structured-query executor. Keep the SQL generation identical to production
+ * so queries behave the same on both.
  */
 
 export type WhereOperator = {
@@ -367,12 +357,7 @@ async function getForeignKeys(db: Queryable, schema: string): Promise<readonly F
     return keys
 }
 
-/**
- * The relation an include key names, by @dontcode/db's rule: `author` on posts
- * is the row posts.author_id points at (forward, one row or null); `comments`
- * on posts is every comments row whose foreign key points at the post
- * (reverse, a list).
- */
+/** By @dontcode/db's rule: forward via `<key>_id`, else reverse (a list). */
 function resolveRelation(table: string, key: string, keys: readonly ForeignKey[]): Relation {
     const forward = keys.find((fk) => fk.sourceTable === table && fk.sourceColumn === `${key}_id`)
     if (forward) return { type: 'forward', ...forward }
@@ -449,11 +434,7 @@ function extraConditions(where: WhereClause | undefined, startIndex: number) {
     return { sql: condition ? ` AND (${condition})` : '', values: built.values }
 }
 
-/**
- * Bring each include's related rows onto `rows`, in place: two queries per
- * key whatever the number of rows (an IN list, never one per row), and per
- * parent at most `limit` related rows (and never more than a find returns).
- */
+/** Two queries per key regardless of row count; at most `limit` related rows per parent. */
 async function resolveIncludes(
     db: Queryable,
     schema: string,
@@ -554,11 +535,7 @@ async function resolveIncludes(
     }
 }
 
-/**
- * Run a read with its includes: the join columns a narrow `select` left out
- * are read too and taken off again, so `select: ['id', 'title']` with
- * `include: { author: true }` still finds the author.
- */
+/** Join columns left out of `select` are read, then removed. */
 async function readWithIncludes(
     db: Queryable,
     schema: string,
@@ -584,8 +561,8 @@ async function readWithIncludes(
 }
 
 /**
- * Execute one structured-protocol operation against the mock's schema. Returns
- * a status + JSON body; never throws on user-caused failures.
+ * Execute one operation against the mock's schema; returns status and body, never throws on
+ * user-caused failures.
  */
 export async function executeDbOperation(
     db: Queryable,

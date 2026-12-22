@@ -1,27 +1,6 @@
 /**
- * Payments for the mock gateway — the server half of `client.payments`.
- *
- * Production settles real money through a payment provider and a hosted
- * payments service; none of that can (or should) run offline. So the mock is a
- * faithful *behavioural* stand-in: an in-memory plan/feature catalog, a
- * subscription store, and recorded charges, wired so the exact `/api/v1/payments`
- * wire shapes the SDK expects come back. It lets you build and test subscription
- * gating, entitlement checks, and the catalog locally without a provider.
- *
- * What it does NOT do: talk to a real PG, open a real billing popup, or verify a
- * real charge. `verify` trusts the `paymentId` you hand it and records a paid
- * receipt; `request-payment` and `subscribe-reserve` return placeholder
- * `storeId`/`channelKey`. The split flow still round-trips (reserve → confirm),
- * it just never leaves memory.
- *
- * Entitlement resolves a user's active subscriptions to feature keys via the
- * plan/feature map, matching `subscription.planId` against the catalog `planId`.
- * Seed the catalog with `definePlans` / `defineFeatures` / `setPlanFeatures` (or
- * grant a comp subscription with `admin/grant-subscription`) and the gates work.
- *
- * The wire protocol is `/api/v1/payments/...` (see src/payments.ts for the
- * client); every operation is the last path segment(s), e.g. `verify`,
- * `admin/grant-subscription`, `plans`.
+ * In-memory mock of payments with no real provider: `verify` trusts the `paymentId` and records it
+ * as paid. Seed the catalog so entitlement checks work.
  */
 import type {
     BillingInterval,

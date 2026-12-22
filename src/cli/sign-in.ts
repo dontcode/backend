@@ -1,12 +1,6 @@
 /**
- * Signing in to DontCode from the person's own computer, for `dontcode bring` (the editor's
- * docs/plans/doors-from-the-feature-review.md, decision 8: "signs in through the browser once ...
- * No new kind of key"). It signs in to the AI apps' own address, www.dontcode.co/ai, exactly as
- * Claude Code and Cursor do: it registers itself (RFC 7591, nothing stored on DontCode's side),
- * opens the browser at DontCode's sign-in and consent page, which reads "on your computer", and
- * takes the code back on a loopback address (RFC 8252) with PKCE. The tokens are DontCode's own
- * connector tokens, an hour for each access and 30 days for the refresh, kept in the person's
- * config folder readable by them alone, and listed under Connections in DontCode with the AI apps.
+ * Browser sign-in for `dontcode bring` via www.dontcode.co/ai: dynamic registration, loopback
+ * redirect and PKCE. Tokens are kept in the config folder, readable only by the user.
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -195,9 +189,7 @@ export interface Listening {
 }
 
 /**
- * Waits on this computer for the browser to come back from DontCode's sign-in, at a port the
- * system picks. Only the sign-in this command started is taken (its state, and DontCode as the
- * issuer when the answer names one); the person saying no, or ten minutes passing, ends it.
+ * Accepts only the sign-in this command started (state and issuer); refusal or ten minutes ends it.
  */
 export function listenForCode(
     state: string,
@@ -362,9 +354,8 @@ export async function renew(kept: Kept, deps: SignInDeps): Promise<Kept | null> 
 }
 
 /**
- * A working sign-in: the one kept here while it lasts, renewed when it has ended, and only when
- * neither works a new one through the browser. `fresh` renews even one that looks current (the
- * server said it had ended).
+ * The kept sign-in, else renewed, else a new browser one. `fresh` renews even one that looks
+ * current.
  */
 export async function signedIn(deps: SignInDeps, fresh = false): Promise<Kept> {
     const kept = await readKept(deps.dir)

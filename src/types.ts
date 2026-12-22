@@ -1,12 +1,5 @@
-/**
- * Wire shapes for the v1 gateway. These mirror the platform contract; they are
- * intentionally loose where the platform is (claims, tokens) and additive-only.
- */
+/** Wire shapes mirroring the v1 gateway contract; additive only. */
 import type { ForVisitor } from './visitor'
-
-// ---------------------------------------------------------------------------
-// Database: structured-query protocol (raw SQL is never accepted here)
-// ---------------------------------------------------------------------------
 
 export interface WhereOperator {
     equals?: unknown
@@ -42,9 +35,8 @@ export interface IncludeOptions {
 }
 
 /**
- * Related rows by your foreign keys: `{ author: true }` on posts is the row
- * `posts.author_id` references (one row or null); `{ comments: true }` is every
- * `comments` row whose foreign key references the post (a list). Five levels deep.
+ * Related rows by foreign keys: `{ author: true }` gives one row or null, `{ comments: true }` a
+ * list. Five levels deep.
  */
 export type IncludeClause = Record<string, boolean | IncludeOptions>
 
@@ -79,22 +71,20 @@ export interface MigrateResult {
     error?: string
 }
 
-// ---------------------------------------------------------------------------
-// Auth
-// ---------------------------------------------------------------------------
-
 export interface SignupInput extends ForVisitor {
     email: string
     password: string
     name?: string
     role?: string
-    /** Keep an address the platform paused as a likely typo (a 422
-     *  `EmailTypoSuspected` whose `didYouMean` the person declined). Never
-     *  overrides an address that cannot receive mail. */
+    /**
+     * Keep an address paused as a likely typo (`EmailTypoSuspected`); never overrides one that
+     * cannot receive mail.
+     */
     acceptAsTyped?: boolean
-    /** The person ticked "send me news and offers" on your sign-up form. Show
-     *  that line only while `auth.signupForm()` says `promotionsOptIn`; the
-     *  platform records the yes and sends the receipt the law asks for. */
+    /**
+     * The person ticked "send me news and offers"; show that line only when `auth.signupForm()`
+     * says `promotionsOptIn`.
+     */
     promotionsOptIn?: boolean
     /** The bot check's token, from the widget your form shows (`captchaConfig`). */
     captchaToken?: string
@@ -166,10 +156,8 @@ export interface MeResult {
 export interface LogoutResult {
     success: boolean
     /**
-     * True when the platform ended that sign-in: a copy of its token is refused
-     * everywhere within a minute. False when there was nothing to end (an
-     * expired token, or one signed before sign-ins had ids, which lasts until
-     * its own expiry).
+     * True when the sign-in was ended (token refused within a minute); false if there was nothing
+     * to end.
      */
     ended: boolean
 }
@@ -223,9 +211,8 @@ export interface SimpleResult {
 export type BotCheckSurface = 'login' | 'signup' | 'password_reset'
 
 /**
- * What the browser loads to draw the bot check: the vendor's script, its
- * global, and the site key. Provider-agnostic: render it with
- * `renderBotCheck` from `dontcode/browser`, never by naming a vendor.
+ * The bot check's script and site key; render with `renderBotCheck` from `dontcode/browser`, never
+ * naming a vendor.
  */
 export interface BotCheckWidget {
     provider: string
@@ -292,10 +279,6 @@ export interface OAuthCallbackResult extends LoginResult {
     is_new_user?: boolean
 }
 
-// ---------------------------------------------------------------------------
-// Storage
-// ---------------------------------------------------------------------------
-
 export type StorageBucket = 'public' | 'private'
 
 export interface StorageObject {
@@ -308,10 +291,8 @@ export interface StorageObject {
 }
 
 /**
- * What `move` does when a file is already at `to`: `replace` writes over it, `keep_both` moves
- * beside it under the first free name ("photo-2.png", "photo-3.png", ...). Without it, `move`
- * refuses: a `DontCodeError` with status 409, code `NAME_TAKEN` and the taken path in
- * `body.path`, and nothing moves.
+ * When `to` is taken: `replace` overwrites, `keep_both` picks a free name; without it, `move` fails
+ * with 409 `NAME_TAKEN`.
  */
 export type OnClash = 'replace' | 'keep_both'
 
@@ -348,10 +329,6 @@ export interface TemporaryUrlResult {
 /** Bytes the SDK can turn into an upload body. */
 export type UploadBody = Blob | ArrayBuffer | ArrayBufferView | string
 
-// ---------------------------------------------------------------------------
-// Cache (key-value)
-// ---------------------------------------------------------------------------
-
 export interface CacheSetOptions {
     /** Time-to-live in seconds. Omit for no expiry. */
     ttl?: number
@@ -359,37 +336,23 @@ export interface CacheSetOptions {
     nx?: boolean
 }
 
-// ---------------------------------------------------------------------------
-// Realtime
-// ---------------------------------------------------------------------------
-
 export interface MintConnectionTokenInput {
     /**
-     * The channels the connection hears: 1 to your plan's limit (50 by
-     * default), each 1-256 characters. Name only what this person may hear.
+     * Channels the connection hears, 1 up to your plan's limit (default 50), 1-256 characters each.
+     * Name only what this person may hear.
      */
     channels: string[]
     /**
-     * The channels it may also send to, each one of `channels`: none when left
-     * out, so a feed the page only shows needs nothing here. Name only where
-     * the page sends. A name outside `channels` is refused (400
-     * `publish_not_in_channels`).
+     * Channels it may send to, a subset of `channels`; none when omitted. Outside names are refused
+     * (400 `publish_not_in_channels`).
      */
     publish?: string[]
     /**
-     * Who the person is, as your server knows them from their session (their
-     * user id): never a value the browser sent. Every message they send
-     * carries it as `from`, and presence lists it. Up to 256 characters. Left
-     * out, they are anonymous and their messages carry `anon:<connection id>`.
+     * The user id from your server's session, never a browser value; sent as `from` and listed in
+     * presence. Up to 256 characters; anonymous if omitted.
      */
     identity?: string
-    /**
-     * How long the token lives, in seconds: 1 to 3600, 600 when left out (a
-     * value outside the range is held to it). The socket is closed when it
-     * ends, and `connectRealtime` from `dontcode/browser` asks your route for
-     * a new one a minute before. Shorter is safer; longer than 600 is rarely
-     * worth it.
-     */
+    /** Token lifetime in seconds, 1 to 3600, default 600; the socket closes when it ends. */
     ttl?: number
 }
 
@@ -405,19 +368,12 @@ export interface RealtimePresenceMember {
     identity?: string
 }
 
-// ---------------------------------------------------------------------------
-// Notifications
-// ---------------------------------------------------------------------------
-
 /**
- * Who an email is for, named by who controls them; DontCode looks the
- * address up when it goes, so your code never writes the business's address:
- *
- *   'owner'           the business: the DontCode account that owns the project
- *   'contact:<name>'  an outside inbox the owner saved on Emails > Addresses
- *   { user: id }      one of your app's users, at their verified address (the
- *                     person signed in: their session's user id)
- *   an address        someone in your app's data who is no user (a guest)
+ * Who an email is for; DontCode looks up the address:
+ *   'owner' the project owner's account
+ *   'contact:<name>' an inbox saved on Emails > Addresses
+ *   { user: id } an app user, at their verified address
+ *   an address a non-user in your data (a guest)
  */
 export type EmailRecipient = 'owner' | `contact:${string}` | { user: string } | (string & {})
 
@@ -462,10 +418,8 @@ export interface BroadcastInput {
     /** Everyone who holds this role in your app. */
     to: { role: string }
     /**
-     * 'notice' (default): terms, an outage, a change to their account or
-     * orders. 'promotion': anything marketing, which reaches only people who
-     * said yes on sign-up, once the owner turned promotional email on; DontCode
-     * adds the ad marker and unsubscribe link and holds it 21:00 to 08:00 KST.
+     * 'notice' (default) for account or order news. 'promotion' for marketing: only opted-in users,
+     * once the owner enables it, with ad marker and unsubscribe, held 21:00-08:00 KST.
      */
     kind?: 'notice' | 'promotion'
     /** The words in each of the project's languages; a missing one is refused. */
@@ -482,10 +436,6 @@ export interface BroadcastResult {
     total?: number
     error?: string
 }
-
-// ---------------------------------------------------------------------------
-// Payments
-// ---------------------------------------------------------------------------
 
 /** The payment method a charge is settled with. */
 export type PaymentMethod =
@@ -547,8 +497,7 @@ export interface PaymentReceipt {
     /** The user that was charged. */
     userId: string
     /**
-     * 'pending' while the provider holds the payment for review (PayPal can):
-     * record it as pending and deliver only once a later `verify` reads 'paid'.
+     * 'pending' while the provider reviews (PayPal can); deliver only once `verify` reads 'paid'.
      */
     status: 'paid' | 'failed' | 'refunded' | 'pending'
     paidAt: string
@@ -558,9 +507,8 @@ export interface PaymentReceipt {
     /** The receipt's number, when one was issued (none for a test payment). */
     receiptNumber?: string | null
     /**
-     * The buyer's receipt page, `/r/<number>?t=<token>` on your app's primary
-     * domain, also in their receipt email: serve it with
-     * `payments.handleReceiptRequest`. Missing for a test payment.
+     * The buyer's receipt page URL, served by `payments.handleReceiptRequest`; missing for test
+     * payments.
      */
     receiptUrl?: string | null
 }
@@ -628,8 +576,8 @@ export interface ReserveSubscriptionResult {
 }
 
 /**
- * Popup config returned by the one-time payment intent step. Hand it to the
- * browser to open the provider popup, then `verify` the completed charge.
+ * Popup config from the one-time payment intent step; open the provider popup with it, then
+ * `verify`.
  */
 export interface RequestPaymentResult {
     paymentId: string
@@ -711,10 +659,6 @@ export interface SubscriptionFilters {
     limit?: number
     offset?: number
 }
-
-// ---------------------------------------------------------------------------
-// AI (the same API as @dontcode/ai's server side)
-// ---------------------------------------------------------------------------
 
 /** How much reasoning the task needs. DontCode picks the model; you never name one. */
 export type AiIntent = 'quick' | 'balanced' | 'thorough'
@@ -816,9 +760,8 @@ export interface AiSpeechNoticeWords {
 }
 
 /**
- * What a person is told before they first record or are read to: who processes their speech.
- * DontCode words it; show it your own way, keep the `version` the person accepted, and send it
- * as `notice` on every speech call. A new version (a new provider, new words) asks again.
+ * The notice shown before someone records or is read to; keep the accepted `version` and send it as
+ * `notice` on every speech call.
  */
 export interface AiSpeechNotice {
     version: string
@@ -829,8 +772,8 @@ export interface AiTranscribeOptions extends AiCallOptions {
     /** ISO 639-1 or 639-3; detected when left out. */
     language?: string
     /**
-     * The version of the speech notice (`ai.speech.notice()`) the person whose recording this is
-     * accepted. A call without the current version is refused (409 `SPEECH_NOTICE_REQUIRED`).
+     * The speech notice version the recorded person accepted; without the current one the call is
+     * refused (409 `SPEECH_NOTICE_REQUIRED`).
      */
     notice: string
 }
@@ -846,8 +789,8 @@ export interface AiSpeakOptions extends AiCallOptions {
     /** Defaults to 'woman-friendly'. */
     voice?: AiSpeechVoice
     /**
-     * The version of the speech notice (`ai.speech.notice()`) the person this is read to
-     * accepted. A call without the current version is refused (409 `SPEECH_NOTICE_REQUIRED`).
+     * The speech notice version the listener accepted; without the current one the call is refused
+     * (409 `SPEECH_NOTICE_REQUIRED`).
      */
     notice: string
 }
@@ -918,8 +861,8 @@ export interface AiAgentResponse {
 }
 
 /**
- * One buyer's receipt as the receipt page draws it (twin of @dontcode/payments'
- * ClientReceiptView): read with `payments.receipt(number, token)`.
+ * A buyer's receipt, read with `payments.receipt(number, token)`. Twin of @dontcode/payments'
+ * ClientReceiptView.
  */
 export interface ClientReceiptView {
     /** Twelve digits in three groups: 2292-7165-6932. */
@@ -932,9 +875,8 @@ export interface ClientReceiptView {
     paidAt: string
     refundedAt: string | null
     /**
-     * Why a refund was made, already in the receipt's language: the reason
-     * the owner gave when they refunded in DontCode. Null, or missing from an
-     * older service, on a sale and on any other refund.
+     * The owner's refund reason, in the receipt's language; null or missing for sales and other
+     * refunds.
      */
     refundReason?: string | null
     /** The method's code ('card', 'kakaopay', ...), else the provider's own word. */
