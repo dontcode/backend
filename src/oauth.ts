@@ -12,7 +12,7 @@ const AUTH_BASE = '/api/v1/auth'
 
 /** Twin of @dontcode/auth src/server/oauth.ts PROVIDER_PRESETS: change both together. */
 const PROVIDER_PRESETS: Record<
-    OAuthProviderName,
+    Exclude<OAuthProviderName, 'company'>,
     { authorizeUrl: string; scopes: string[]; extraParams?: Record<string, string> }
 > = {
     kakao: {
@@ -36,6 +36,29 @@ const PROVIDER_PRESETS: Record<
         scopes: ['name', 'email'],
         extraParams: { response_mode: 'form_post' },
     },
+    microsoft: {
+        authorizeUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
+        scopes: ['openid', 'profile', 'email'],
+        extraParams: { prompt: 'select_account' },
+    },
+}
+
+/** Signed in to by OpenID Connect: the auth service refuses them without a PKCE verifier. */
+const PKCE_PROVIDERS: ReadonlySet<string> = new Set(['microsoft', 'company'])
+
+function presetFor(provider: OAuthProvider) {
+    if (provider.name !== 'company') return PROVIDER_PRESETS[provider.name]
+    return {
+        authorizeUrl: provider.authorizeUrl ?? '',
+        scopes: ['openid', 'profile', 'email'],
+        extraParams: undefined,
+    }
+}
+
+function base64Url(bytes: Uint8Array): string {
+    let binary = ''
+    for (const byte of bytes) binary += String.fromCharCode(byte)
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
 /** How long the provider list is kept per client: the owner's switch lands within it. */
@@ -45,9 +68,17 @@ const PROVIDERS_TTL_MS = 60_000
 function randomState(): string {
     const bytes = new Uint8Array(32)
     globalThis.crypto.getRandomValues(bytes)
-    let binary = ''
-    for (const byte of bytes) binary += String.fromCharCode(byte)
-    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    return base64Url(bytes)
+}
+
+/** The challenge is also the nonce: the auth service checks the id_token against the verifier. */
+async function pkceParams(verifier: string): Promise<Record<string, string>> {
+    const digest = await globalThis.crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(verifier)
+    )
+    const challenge = base64Url(new Uint8Array(digest))
+    return { code_challenge: challenge, code_challenge_method: 'S256', nonce: challenge }
 }
 
 /**
@@ -59,6 +90,11 @@ export class OAuthApi {
 
     constructor(private readonly transport: Transport) {}
 
+    /** The PKCE verifier, made from the state and your API key, so there is nothing more to keep. */
+    private verifierFor(state: string): Promise<string> {
+        return this.transport.sign(`oauth-verifier:${state}`)
+    }
+
     /** The social sign-ins the owner turned on, with their public client IDs. */
     async providers(): Promise<OAuthProvider[]> {
         if (this.cached && Date.now() - this.cached.at < PROVIDERS_TTL_MS) {
@@ -69,7 +105,10 @@ export class OAuthApi {
         )
         const list = (providers ?? []).filter(
             (p): p is OAuthProvider =>
-                !!p && typeof p.clientId === 'string' && p.name in PROVIDER_PRESETS
+                !!p &&
+                typeof p.clientId === 'string' &&
+                (p.name in PROVIDER_PRESETS ||
+                    (p.name === 'company' && !!p.authorizeUrl?.startsWith('https://')))
         )
         this.cached = { at: Date.now(), providers: list }
         return list
@@ -77,15 +116,17 @@ export class OAuthApi {
 
     /** The provider's authorize URL; throws when the owner has not turned that provider on. */
     async authorizeUrl(input: OAuthAuthorizeInput): Promise<OAuthAuthorizeResult> {
-        const preset = PROVIDER_PRESETS[input.provider]
-        if (!preset) throw new Error(`Unknown sign-in provider "${input.provider}"`)
+        if (input.provider !== 'company' && !PROVIDER_PRESETS[input.provider])
+            throw new Error(`Unknown sign-in provider "${input.provider}"`)
         const provider = (await this.providers()).find((p) => p.name === input.provider)
         if (!provider) {
             throw new Error(
                 `${input.provider} sign-in is not turned on for this project (Users > Sign-in settings)`
             )
         }
+        const preset = presetFor(provider)
         const state = input.state ?? randomState()
+        const url = new URL(preset.authorizeUrl)
         const params = new URLSearchParams({
             client_id: provider.clientId,
             redirect_uri: input.redirectUri,
@@ -93,9 +134,13 @@ export class OAuthApi {
             state,
             ...(preset.scopes.length > 0 ? { scope: preset.scopes.join(' ') } : {}),
             ...preset.extraParams,
+            ...(PKCE_PROVIDERS.has(input.provider)
+                ? await pkceParams(await this.verifierFor(state))
+                : {}),
         })
+        params.forEach((value, key) => url.searchParams.set(key, value))
         return {
-            url: `${preset.authorizeUrl}?${params.toString()}`,
+            url: url.toString(),
             state,
             formPost: preset.extraParams?.response_mode === 'form_post',
         }
@@ -105,7 +150,11 @@ export class OAuthApi {
      * Finish the sign-in, answering as `login` does (`tokens` or `mfa_required`). Check the state
      * before calling this.
      */
-    callback(input: OAuthCallbackInput): Promise<OAuthCallbackResult> {
+    async callback(input: OAuthCallbackInput): Promise<OAuthCallbackResult> {
+        const pkce = PKCE_PROVIDERS.has(input.provider)
+        if (pkce && !input.state) {
+            throw new Error(`${input.provider} sign-in needs the state you kept: pass \`state\``)
+        }
         return this.transport.json<OAuthCallbackResult>(
             `${AUTH_BASE}/oauth/callback`,
             {
@@ -114,6 +163,9 @@ export class OAuthApi {
                 redirect_uri: input.redirectUri,
                 ...(input.role ? { role: input.role } : {}),
                 ...(input.appleUser ? { user: input.appleUser } : {}),
+                ...(pkce && input.state
+                    ? { code_verifier: await this.verifierFor(input.state) }
+                    : {}),
             },
             { request: input.request }
         )

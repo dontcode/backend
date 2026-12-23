@@ -1,6 +1,3 @@
-import assert from 'node:assert/strict'
-import { afterEach, beforeEach, describe, it } from 'node:test'
-
 import {
     OAUTH_CALLBACK_PATH,
     clearOAuthStateCookie,
@@ -11,6 +8,9 @@ import {
     serializeOAuthStateCookie,
 } from '../dist/index.js'
 import { startMockServer } from '../dist/mock/index.js'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { afterEach, beforeEach, describe, it } from 'node:test'
 
 let calls = []
 let responses = []
@@ -71,7 +71,7 @@ describe('bot check: what the app announces', () => {
     it('announces captcha on the four form calls with botCheck: true, and not the MFA form', async () => {
         const c = client({ botCheck: true })
         for (const run of Object.values(FORM_CALLS)) await run(c, {})
-        assert.deepEqual(calls.map(capabilities), ['captcha', 'captcha', 'captcha', 'captcha'])
+        assert.deepEqual(calls.map(capabilities), Array(4).fill('captcha,captcha-always'))
 
         await c.auth.mfa.challenge({ challengeToken: 't', code: '1' })
         assert.equal(capabilities(last()), undefined)
@@ -80,7 +80,7 @@ describe('bot check: what the app announces', () => {
     it('announces the MFA form too with botCheck: { mfa: true }', async () => {
         const c = client({ botCheck: { mfa: true } })
         await c.auth.login({ email: 'a@b.co', password: 'pw' })
-        assert.equal(capabilities(last()), 'captcha,mfa-captcha')
+        assert.equal(capabilities(last()), 'captcha,captcha-always,mfa-captcha')
 
         await c.auth.mfa.challenge({ challengeToken: 't', code: '1' })
         assert.equal(capabilities(last()), 'mfa-captcha')
@@ -257,6 +257,61 @@ describe('social sign-in', () => {
                 }),
             /google sign-in is not turned on/
         )
+    })
+
+    it('sends Microsoft and company sign-in with a challenge, and the callback proves it', async () => {
+        const company = {
+            name: 'company',
+            clientId: 'acme-id',
+            authorizeUrl: 'https://acme.okta.com/authorize?idp=1',
+            label: 'Acme',
+        }
+        for (const name of ['microsoft', 'company']) {
+            respond({ providers: [{ name: 'microsoft', clientId: 'ms-id' }, company] })
+            const c = client()
+            const { url, state } = await c.auth.oauth.authorizeUrl({
+                provider: name,
+                redirectUri: 'https://shop.example/cb',
+            })
+            const sent = new URL(url)
+            assert.equal(
+                sent.origin + sent.pathname,
+                name === 'company'
+                    ? 'https://acme.okta.com/authorize'
+                    : 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
+            )
+            if (name === 'company') assert.equal(sent.searchParams.get('idp'), '1')
+            assert.equal(sent.searchParams.get('scope'), 'openid profile email')
+            assert.equal(sent.searchParams.get('code_challenge_method'), 'S256')
+
+            respond({ success: true })
+            await c.auth.oauth.callback({
+                provider: name,
+                code: 'c',
+                redirectUri: 'https://shop.example/cb',
+                state,
+            })
+            const { code_verifier: verifier } = bodyOf(last())
+            assert.match(verifier, /^[A-Za-z0-9_-]{43}$/)
+            assert.equal(url.includes(verifier), false)
+            const challenge = createHash('sha256').update(verifier).digest('base64url')
+            assert.equal(sent.searchParams.get('code_challenge'), challenge)
+            assert.equal(sent.searchParams.get('nonce'), challenge)
+        }
+    })
+
+    it('asks for the state where it is needed, and drops a company with no page', async () => {
+        await assert.rejects(
+            () =>
+                client().auth.oauth.callback({
+                    provider: 'microsoft',
+                    code: 'c',
+                    redirectUri: 'https://shop.example/cb',
+                }),
+            /needs the state you kept/
+        )
+        respond({ providers: [{ name: 'company', clientId: 'acme-id' }] })
+        assert.deepEqual(await client().auth.oauth.providers(), [])
     })
 
     it("hands the code back with the redirect URI, the role and Apple's user field", async () => {

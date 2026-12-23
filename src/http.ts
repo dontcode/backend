@@ -55,6 +55,25 @@ export class Transport {
         return [...this.limits.values()]
     }
 
+    /** HMAC-SHA256 of `value` under the project's API key, base64url. */
+    async sign(value: string): Promise<string> {
+        if (!this.config.apiKey) throw new Error('This sign-in needs your project API key')
+        const encoder = new TextEncoder()
+        const key = await globalThis.crypto.subtle.importKey(
+            'raw',
+            encoder.encode(this.config.apiKey),
+            { name: 'HMAC', hash: 'SHA-256' },
+            false,
+            ['sign']
+        )
+        const bytes = new Uint8Array(
+            await globalThis.crypto.subtle.sign('HMAC', key, encoder.encode(value))
+        )
+        let binary = ''
+        for (const byte of bytes) binary += String.fromCharCode(byte)
+        return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    }
+
     private headers(opts?: RequestOptions): Record<string, string> {
         const headers = visitorHeaders(opts?.request)
         if (this.config.apiKey) headers['Authorization'] = `Bearer ${this.config.apiKey}`

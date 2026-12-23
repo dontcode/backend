@@ -222,7 +222,7 @@ export interface BotCheckWidget {
 }
 
 export interface BotCheckConfig {
-    /** The owner's Bot Protection switch. */
+    /** Your forms ask for the check every time. */
     enabled: boolean
     /** The forms it covers while enabled. */
     surfaces: BotCheckSurface[]
@@ -239,9 +239,13 @@ export interface SignupFormConfig {
 export interface OAuthProvider {
     name: OAuthProviderName
     clientId: string
+    /** Company sign-in only: the company's own sign-in page. */
+    authorizeUrl?: string
+    /** Company sign-in only: the name for its button, when the owner gave one. */
+    label?: string
 }
 
-export type OAuthProviderName = 'kakao' | 'google' | 'github' | 'apple'
+export type OAuthProviderName = 'kakao' | 'google' | 'github' | 'apple' | 'microsoft' | 'company'
 
 export interface OAuthAuthorizeInput {
     provider: OAuthProviderName
@@ -268,6 +272,8 @@ export interface OAuthCallbackInput extends ForVisitor {
     code: string
     /** The same redirect URI the authorize URL carried. */
     redirectUri: string
+    /** The `state` you kept, once checked. Microsoft and company sign-in need it. */
+    state?: string
     /** The role a brand-new person gets, as on `signup`. */
     role?: string
     /** Apple's `user` form field on a first sign-in, passed as Apple posted it. */

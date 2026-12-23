@@ -34,7 +34,7 @@ import type { ForVisitor } from './visitor'
 const AUTH_BASE = '/api/v1/auth'
 
 /**
- * Which of your forms show the bot check: `true` for sign-in, sign-up and reset; `{ mfa: true }`
+ * Which of your forms show the bot check: `true` for sign-in, sign-up and reset, checked every time; `{ mfa: true }`
  * adds MFA. Leave off until your forms draw it, or people get locked out.
  */
 export type BotCheckOption = boolean | { mfa?: boolean }
@@ -46,7 +46,8 @@ function capabilityHeaders(botCheck: BotCheckOption | undefined, mfaForm: boolea
     if (!botCheck) return undefined
     const mfa = typeof botCheck === 'object' && botCheck.mfa === true
     if (mfaForm) return mfa ? { [CAPABILITY_HEADER]: 'mfa-captcha' } : undefined
-    return { [CAPABILITY_HEADER]: mfa ? 'captcha,mfa-captcha' : 'captcha' }
+    const forms = 'captcha,captcha-always'
+    return { [CAPABILITY_HEADER]: mfa ? `${forms},mfa-captcha` : forms }
 }
 
 /**
@@ -126,7 +127,7 @@ export class MfaApi {
  */
 export class AuthApi {
     readonly mfa: MfaApi
-    /** Social sign-in: Kakao, Google, GitHub and Apple, as the owner turned them on. */
+    /** Social and company sign-in: Kakao, Google, GitHub, Apple, Microsoft or a company's own, as the owner turned them on. */
     readonly oauth: OAuthApi
     private readonly sessions: SessionVerifier
 
@@ -150,7 +151,9 @@ export class AuthApi {
      * with `err.captchaRequired`.
      */
     captchaConfig(): Promise<BotCheckConfig> {
-        return this.transport.get<BotCheckConfig>(`${AUTH_BASE}/captcha/config`)
+        return this.transport.get<BotCheckConfig>(`${AUTH_BASE}/captcha/config`, {
+            headers: capabilityHeaders(this.botCheck, false),
+        })
     }
 
     /** What your sign-up form shows beyond its fields: the promotional consent line. */

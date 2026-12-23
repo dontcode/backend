@@ -294,9 +294,8 @@ The mock gateway accepts `123456` as the code.
 
 ### Bot protection
 
-The owner's **Bot Protection** switch (Users > Sign-in settings) puts a bot check on
-sign-up, sign-in and password reset, and DontCode can ask for one by itself while an app is
-under attack. The check is drawn in the visitor's browser and its token rides your server's
+DontCode asks for a bot check on every sign-up, sign-in and password reset, with no switch to
+set. The check is drawn in the visitor's browser and its token rides your server's
 call. Tell the client your forms draw it, and the platform starts asking:
 
 ```ts
@@ -305,7 +304,7 @@ import { renderBotCheck } from 'dontcode/browser'
 
 const client = dontcode({ botCheck: true }) // { mfa: true } once your MFA form draws it too
 
-// Server: what the browser needs, and which forms show it while the switch is on
+// Server: what the browser needs, and which forms show it
 const { enabled, surfaces, widget } = await client.auth.captchaConfig()
 
 const check = await renderBotCheck(document.getElementById('bot-check')!, widget!, {
@@ -320,6 +319,11 @@ A call that needs the check fails with `err.captchaRequired` (`CaptchaRequired`,
 `CaptchaFailed` for a rejected token): show the widget (or `check.reset()`) and let the
 person try again. Leave `botCheck` off until your forms draw it: the platform never asks a
 check of an app that did not say it can show one, so turning it on early locks people out.
+
+### Leaked passwords
+
+Sign-up and password reset refuse a password that has appeared in a public data leak: a 400
+with the code `LeakedPassword`. Ask for a different one. A reset code is not spent by it.
 
 ### Promotional email consent
 
@@ -336,7 +340,7 @@ await client.auth.signup({ email, password, promotionsOptIn: ticked, request })
 
 ### Social sign-in
 
-Kakao, Google, GitHub and Apple, with the provider apps the owner set up under Users >
+Kakao, Google, GitHub, Apple, Microsoft and a company's own sign-in, with the provider apps the owner set up under Users >
 Sign-in settings; their client secrets stay with DontCode. One callback route serves every
 provider: `/api/auth/oauth/callback` on your app's address (`OAUTH_CALLBACK_PATH`), the URL
 those settings show the owner to register with each provider.
@@ -353,7 +357,7 @@ import {
 const redirectUri = `https://yourapp.com${OAUTH_CALLBACK_PATH}`
 
 // The buttons
-const providers = await client.auth.oauth.providers() // [{ name: 'kakao', clientId }]
+const providers = await client.auth.oauth.providers() // [{ name: 'kakao', clientId }]; company sign-in may carry a `label`
 
 // GET /auth/start?provider=kakao: send the visitor to the provider
 const { url, state, formPost } = await client.auth.oauth.authorizeUrl({ provider, redirectUri })
@@ -370,6 +374,7 @@ const result = await client.auth.oauth.callback({
     provider: kept.provider,
     code: params.code,
     redirectUri,
+    state: kept.state, // Microsoft and company sign-in need it
     appleUser: params.user, // Apple's first sign-in only
     request,
 })
